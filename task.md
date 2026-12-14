@@ -71,8 +71,8 @@
 - [x] 5.6 **🧪 Test** tab (only outside LIVE): "+6 bots", "🤖 Bots svarer nå", reset session [T-4, T-7]
 
 ### 6. Presenter `#/screen`
-- [ ] 6.1 16:9 views: lobby (blurred hero, huge code + QR, names), groups, intro, question (shared text only, timer ring, ✓ count), reveal, animated leaderboard, podium, fullscreen button [D-6…D-8]
-- [ ] 6.2 Simulation: the screen and player responses never contain the answer before reveal, and never A/B parts on the screen [AT-13]
+- [x] 6.1 16:9 views: lobby (blurred hero, huge code + QR, names), groups, intro, question (shared text only, timer ring, ✓ count), reveal, animated leaderboard, podium, fullscreen button [D-6…D-8]
+- [x] 6.2 Simulation: the screen and player responses never contain the answer before reveal, and never A/B parts on the screen [AT-13]
 - [ ] 6.3 Deploy TEST · 👤 **check**: laptop with `#/master` + `#/screen`, phone as a player + 6 bots, one Basic round end to end [AT-3…AT-5]
 
 ---
