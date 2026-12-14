@@ -1,6 +1,9 @@
 // Julebord Quiz API: Cloudflare Worker + D1 (design.md §2, §10).
 // Routes: /s/:code/... (players + screen), /master/... (MASTER_PIN).
-import { requireMaster } from "./auth";
+import { requireMaster, requirePlayer } from "./auth";
+import { addAdjustment, masterAction, masterView, playerView, screenView, setScore, submitAnswer } from "./flow";
+import { setGroups } from "./groups";
+import { addBots, botsAnswer, resetSession } from "./testing";
 import {
   createQuestion,
   deleteQuestion,
@@ -32,12 +35,35 @@ route("GET", "/", async ({ env }) => ({ ok: true, service: "julebord-quiz-api", 
 // ---------- public / players ----------
 route("GET", "/s/:code", async ({ env, params }) => sessionInfo(env, params.code));
 route("POST", "/s/:code/join", async ({ req, env, params }) => joinSession(env, params.code, await readJson(req)));
+route("GET", "/s/:code/me", async ({ req, env, params }) => {
+  const s = await mustSession(env, params.code);
+  return playerView(env, s.code, await requirePlayer(req, env, s.code));
+});
+route("PUT", "/s/:code/answer", async ({ req, env, params }) => {
+  const s = await mustSession(env, params.code);
+  return submitAnswer(env, s.code, await requirePlayer(req, env, s.code), await readJson(req, 4096));
+});
+route("GET", "/s/:code/screen", async ({ env, params }) => screenView(env, params.code));
 
 // ---------- quizmaster ----------
 route("GET", "/master/whoami", async ({ env }) => ({ ok: true, env: env.ENV_NAME }), master);
 route("GET", "/master/sessions", async ({ env }) => listSessions(env), master);
 route("POST", "/master/sessions", async ({ env }) => createSession(env), master);
-route("GET", "/master/s/:code", async ({ env, params }) => ({ session: await mustSession(env, params.code) }), master);
+route("GET", "/master/s/:code", async ({ env, params }) => masterView(env, params.code), master);
+route("POST", "/master/s/:code/action", async ({ req, env, params }) => masterAction(env, params.code, await readJson(req)), master);
+route("POST", "/master/s/:code/groups", async ({ req, env, params }) => {
+  const s = await mustSession(env, params.code);
+  const body = await readJson<{ action?: string; groups?: unknown }>(req);
+  if (body.action === "shuffle") return masterAction(env, s.code, { action: "regroup" });
+  await setGroups(env, s.code, s.round, body.groups);
+  return masterView(env, s.code);
+}, master);
+route("PUT", "/master/s/:code/score", async ({ req, env, params }) => setScore(env, params.code, await readJson(req)), master);
+route("POST", "/master/s/:code/adjust", async ({ req, env, params }) => addAdjustment(env, params.code, await readJson(req)), master);
+// TEST/local only
+route("POST", "/master/s/:code/bots", async ({ req, env, params }) => addBots(env, params.code, await readJson(req)), master);
+route("POST", "/master/s/:code/bots/answer", async ({ env, params }) => botsAnswer(env, params.code), master);
+route("POST", "/master/s/:code/reset", async ({ env, params }) => resetSession(env, params.code), master);
 route("DELETE", "/master/sessions/:code", async ({ env, params }) => deleteSession(env, params.code), master);
 
 route("GET", "/master/questions", async ({ env }) => ({ questions: await allQuestions(env) }), master);

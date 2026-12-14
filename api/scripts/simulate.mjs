@@ -44,7 +44,8 @@ async function call(method, path, { body, token, origin = ORIGIN } = {}) {
 }
 const M = (method, path, body) => call(method, path, { body, token: PIN });
 
-const cleanup = { session: null, questions: new Set() };
+let env = "?";
+const cleanup = { session: null, flowSession: null, extraSessions: [], questions: new Set() };
 
 async function main() {
   console.log(`Simulating against ${API}`);
@@ -52,7 +53,7 @@ async function main() {
   section("Health + auth");
   const h = await call("GET", "/");
   check("health responds", h.status === 200 && h.data?.ok, JSON.stringify(h.data));
-  const env = h.data?.env;
+  env = h.data?.env;
   console.log(`    (environment: ${env})`);
   const wrong = await call("GET", "/master/whoami", { token: "definitely-wrong" });
   check("wrong master PIN → 401", wrong.status === 401, String(wrong.status));
@@ -174,11 +175,269 @@ async function main() {
   check("question bank needs the master PIN", noAuthQ.status === 401);
 }
 
+
+// ============================================================ the live flow [F-*, GR-*, SP-*, SC-*]
+const SECRET = "SIMSECRET";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Checks a player/screen response for leaks before the reveal [QM-2, AT-10]. */
+function noLeak(label, data) {
+  const s = JSON.stringify(data);
+  return check(`no leak: ${label}`, !s.includes(SECRET) && !/"correct":/.test(s), s.slice(0, 200));
+}
+
+async function flow() {
+  section("Flow setup: sim questions + 7 players");
+  const mk = async (body) => {
+    const r = await M("POST", "/master/questions", body);
+    if (r.status !== 200) throw new Error(`create question failed: ${JSON.stringify(r.data)}`);
+    cleanup.questions.add(r.data.id);
+    return r.data;
+  };
+  const qChoice = await mk({
+    category: "basic", type: "choice", shared: { text: "sim: Reinsdyret med rød nese?" },
+    partA: { text: "Du har spørsmålet: hvem har rød nese?" }, partB: { text: "Du har alternativene", showsOptions: true },
+    answerSlot: "B", options: ["Rudolf", "Komet", "Blitzen"], answer: { correct: 0, note: `${SECRET}-note` }, sort: 100001,
+  });
+  const qNumber = await mk({ category: "basic", type: "number", shared: { text: "sim: Hvor mange?" }, answer: { correct: 42 }, sort: 100002 });
+  const qText = await mk({ category: "basic", type: "text", shared: { text: "sim: Fritekst" }, answer: { correct: `${SECRET}-text` }, sort: 100003 });
+  const qSkip = await mk({ category: "basic", type: "text", shared: { text: "sim: Hoppes over" }, answer: { correct: "x" }, sort: 100004 });
+  const qTimed = await mk({ category: "basic", type: "text", shared: { text: "sim: Tidsbegrenset" }, answer: { correct: "y" }, timeLimitS: 5, sort: 100005 });
+  const qSong = await mk({ category: "music", type: "song", shared: { text: "sim: Hvilken sang?" }, sort: 100001 });
+  const qChallenge = await mk({ category: "challenge", type: "challenge", shared: { text: "sim: Bygg et tårn" }, sort: 100001 });
+
+  const code = (await M("POST", "/master/sessions")).data.code;
+  cleanup.flowSession = code;
+  const P = [];
+  for (const name of ["Tormod", "Ola", "Per", "Pål", "Espen", "Askeladd", "Nils"]) {
+    P.push((await call("POST", `/s/${code}/join`, { body: { name } })).data);
+  }
+  check("7 players joined", P.every((p) => p?.token), JSON.stringify(P.map((p) => p?.name)));
+  const me = (p) => call("GET", `/s/${code}/me`, { token: p.token });
+  const screen = () => call("GET", `/s/${code}/screen`);
+  const act = (action, extra = {}) => M("POST", `/master/s/${code}/action`, { action, ...extra });
+  const answer = (p, questionId, value) => call("PUT", `/s/${code}/answer`, { token: p.token, body: { questionId, value } });
+  const mv = async () => (await M("GET", `/master/s/${code}`)).data;
+  /** Press Next until the given question is open (other bank questions are passed through). */
+  async function openQuestion(qid) {
+    for (let i = 0; i < 60; i++) {
+      const v = await mv();
+      if (v.session.phase === "open" && v.question?.id === qid) return v;
+      if (v.session.phase === "podium") break;
+      await act("next");
+    }
+    throw new Error(`never reached question ${qid}`);
+  }
+  async function toPhase(phase) {
+    for (let i = 0; i < 80; i++) {
+      const v = await mv();
+      if (v.session.phase === phase) return v;
+      await act("next");
+    }
+    throw new Error(`never reached phase ${phase}`);
+  }
+
+  const lobby = await me(P[0]);
+  check("lobby: phase + player list", lobby.data?.session?.phase === "lobby" && lobby.data?.players?.length === 7);
+  const noTok = await call("GET", `/s/${code}/me`);
+  check("/me without token → 401", noTok.status === 401);
+  const other = await call("GET", `/s/${code}/me`, { token: "nope" });
+  check("/me with a wrong token → 401", other.status === 401);
+
+  section("Round 1 · groups [GR-1, GR-4, GR-5]");
+  await act("start");
+  const views = await Promise.all(P.map(me));
+  const groups = new Map();
+  views.forEach((v, i) => {
+    const g = v.data.group;
+    if (g) groups.set(g.no, [...(groups.get(g.no) ?? []), { p: P[i], slot: g.slot }]);
+  });
+  const sizes = [...groups.values()].map((g) => g.length).sort();
+  check("groups are 2 + 2 + 3", JSON.stringify(sizes) === "[2,2,3]", JSON.stringify(sizes));
+  check("phones show phase 'groups' + mates", views.every((v) => v.data.session.phase === "groups" && v.data.group?.mates?.length >= 1));
+  check("exactly one slot C", views.filter((v) => v.data.group?.slot === "C").length === 1);
+  const scr = await screen();
+  check("screen lists the groups", scr.data?.groups?.length === 3);
+  const roles = {};
+  for (const [no, members] of groups) for (const m of members) roles[`${no}${m.slot}`] = m.p;
+  const trioNo = [...groups.entries()].find(([, m]) => m.length === 3)[0];
+  const pairNos = [...groups.keys()].filter((n) => n !== trioNo);
+  const playerCredits = {}; // expected points per player name
+
+  section("Split choice question [SP-1..SP-5, AT-4]");
+  await act("next"); // intro
+  check("intro phase", (await me(P[0])).data.session.phase === "intro");
+  await openQuestion(qChoice.id);
+  const vA = (await me(roles[`${trioNo}A`])).data;
+  const vB = (await me(roles[`${trioNo}B`])).data;
+  const vC = (await me(roles[`${trioNo}C`])).data;
+  const vS = (await screen()).data;
+  check("A sees part A, no options, can't answer", vA.question?.part?.text?.includes("spørsmålet") && !vA.question.options && !vA.question.canAnswer);
+  check("B sees part B + options, answers", vB.question?.part?.text?.includes("alternativene") && vB.question.options?.length === 3 && vB.question.canAnswer);
+  check("C sees no part and can't answer", vC.question && !vC.question.part && !vC.question.canAnswer && !vC.question.options);
+  check("screen: shared text only (no parts, no options) [AT-13]", vS.question?.shared?.text && !vS.question.part && !vS.question.options);
+  for (const [l, d] of [["A", vA], ["B", vB], ["C", vC], ["screen", vS]]) noLeak(`choice/${l}`, d);
+  const rA = await answer(roles[`${trioNo}A`], qChoice.id, { choice: 0 });
+  check("A can't submit (answerSlot B) → 403", rA.status === 403, String(rA.status));
+  const rC = await answer(roles[`${trioNo}C`], qChoice.id, { choice: 0 });
+  check("C can't submit → 403", rC.status === 403);
+  const rWrongQ = await answer(roles[`${trioNo}B`], qNumber.id, { number: 1 });
+  check("answer to a non-current question → 409", rWrongQ.status === 409);
+  const rBad = await answer(roles[`${trioNo}B`], qChoice.id, { choice: 9 });
+  check("invalid option → 400", rBad.status === 400);
+  check("trio B answers right", (await answer(roles[`${trioNo}B`], qChoice.id, { choice: 1 })).status === 200);
+  check("…and changes it (last write wins)", (await answer(roles[`${trioNo}B`], qChoice.id, { choice: 0 })).status === 200);
+  await answer(roles[`${pairNos[0]}B`], qChoice.id, { choice: 2 }); // wrong
+  await answer(roles[`${pairNos[1]}B`], qChoice.id, { choice: 0 }); // right
+  const seenByA = (await me(roles[`${trioNo}A`])).data;
+  check("group mates see the saved answer [SP-5]", seenByA.answer?.value?.choice === 0);
+  const scrA = (await screen()).data;
+  check("screen: answered 3/3", scrA.answered?.groups === 3 && scrA.answered?.of === 3, JSON.stringify(scrA.answered));
+  await act("lock");
+  check("locked: answers rejected → 409", (await answer(roles[`${trioNo}B`], qChoice.id, { choice: 1 })).status === 409);
+  noLeak("locked/B", (await me(roles[`${trioNo}B`])).data);
+  await act("reveal");
+  const rev = (await me(roles[`${trioNo}C`])).data;
+  check("reveal: correct answer shown", rev.question?.correct === 0 && rev.session.phase === "reveal");
+  check("reveal: C's group got the points", rev.groupPoints === 1, String(rev.groupPoints));
+  const mvc = await mv();
+  check("auto-score: right=1, wrong=0", mvc.answers.find((a) => a.groupNo === pairNos[0])?.points === 0 && mvc.answers.find((a) => a.groupNo === pairNos[1])?.points === 1);
+  // manual override sticks through a second reveal [SC-3]
+  await M("PUT", `/master/s/${code}/score`, { questionId: qChoice.id, groupNo: pairNos[0], points: 0.5 });
+  await act("back");
+  await act("reveal");
+  check("manual score survives re-reveal", (await mv()).answers.find((a) => a.groupNo === pairNos[0])?.points === 0.5);
+  const board1 = (await mv()).leaderboard;
+  const trioNames = groups.get(trioNo).map((m) => m.p.name);
+  check("all 3 trio members credited (incl. C) [GR-6]", trioNames.every((n) => board1.find((b) => b.name === n)?.points === 1));
+
+  section("Number: closest wins, ties share [SC-2]");
+  await openQuestion(qNumber.id);
+  await answer(roles[`${trioNo}A`], qNumber.id, { number: "40" }); // diff 2 (string → number)
+  await answer(roles[`${pairNos[0]}B`], qNumber.id, { number: 44 }); // diff 2
+  await answer(roles[`${pairNos[1]}A`], qNumber.id, { number: 100 });
+  await act("reveal");
+  const mvn = await mv();
+  const pts = (no) => mvn.answers.find((a) => a.groupNo === no)?.points;
+  check("both closest get the point, the far one doesn't", pts(trioNo) === 1 && pts(pairNos[0]) === 1 && pts(pairNos[1]) === 0, JSON.stringify(mvn.answers.map((a) => [a.groupNo, a.points])));
+
+  section("Text: manual scoring, pause, skip, time limit");
+  await openQuestion(qText.id);
+  noLeak("text/open", (await me(roles[`${trioNo}A`])).data);
+  await act("pause");
+  check("paused: phones see it [F-7]", (await me(P[0])).data.session.paused === true);
+  check("paused: answers rejected", (await answer(roles[`${trioNo}A`], qText.id, { text: "hei" })).status === 409);
+  await act("resume");
+  check("resumed: answer accepted", (await answer(roles[`${trioNo}A`], qText.id, { text: "julenissen" })).status === 200);
+  await act("reveal");
+  check("text is not auto-scored", (await mv()).answers.find((a) => a.groupNo === trioNo)?.points === null);
+  await M("PUT", `/master/s/${code}/score`, { questionId: qText.id, groupNo: trioNo, points: 1 });
+  await openQuestion(qSkip.id);
+  await act("skip");
+  const afterSkip = await mv();
+  check("skip moves on [QM-4]", afterSkip.question?.id !== qSkip.id && !afterSkip.roundQuestions.some((q) => q.id === qSkip.id));
+  await openQuestion(qTimed.id);
+  check("time limit sets endsAt [Q-10]", !!(await me(P[0])).data.session.endsAt);
+  await sleep(5600);
+  check("expired → effectively locked", (await me(P[0])).data.session.phase === "locked");
+  check("expired → answers rejected", (await answer(roles[`${trioNo}A`], qTimed.id, { text: "for sent" })).status === 409);
+  await act("board", { on: true });
+  check("leaderboard overlay any time [F-4]", Array.isArray((await me(P[0])).data.leaderboard));
+  await act("board", { on: false });
+
+  section("Round 2 · reshuffle + music [GR-3, Q-4]");
+  await toPhase("leaderboard");
+  check("round-end leaderboard on phones", Array.isArray((await me(P[0])).data.leaderboard));
+  const cBefore = (await Promise.all(P.map(me))).find((v) => v.data.group?.slot === "C").data.me.name;
+  const totalsBefore = Object.fromEntries((await mv()).leaderboard.map((b) => [b.name, b.points]));
+  await act("next"); // → groups round 2
+  const v2 = await Promise.all(P.map(me));
+  check("round 2 + new groups", v2.every((v) => v.data.session.round === 1 && v.data.group));
+  const cAfter = v2.find((v) => v.data.group?.slot === "C").data.me.name;
+  check("a different player is C [GR-10]", cAfter !== cBefore, `${cBefore} → ${cAfter}`);
+  const pairs1 = new Set([...groups.values()].flatMap((g) => g.flatMap((a) => g.filter((b) => b !== a).map((b) => a.p.name + "|" + b.p.name))));
+  const repeats = v2.filter((v) => v.data.group.mates.some((m) => pairs1.has(v.data.me.name + "|" + m.name))).length;
+  check("no repeated pairs after reshuffle", repeats === 0, `${repeats} players repeat a mate`);
+  const totalsAfter = Object.fromEntries((await mv()).leaderboard.map((b) => [b.name, b.points]));
+  check("totals carry over the reshuffle [AT-8]", JSON.stringify(totalsBefore) === JSON.stringify(totalsAfter));
+  await openQuestion(qSong.id);
+  const sv = await Promise.all(P.map(me));
+  const songA = sv.find((v) => v.data.group?.slot === "A");
+  const songC = sv.find((v) => v.data.group?.slot === "C");
+  check("song: A and B can answer, C can't", songA.data.question.canAnswer && !songC.data.question.canAnswer);
+  check("song: no clip assigned → available false", songA.data.clip?.available === false);
+  const gA = songA.data.group.no;
+  const pA = P.find((p) => p.name === songA.data.me.name);
+  const pB = P.find((p) => p.name === sv.find((v) => v.data.group?.no === gA && v.data.group.slot === "B").data.me.name);
+  await answer(pA, qSong.id, { artist: "Wham", title: "Last Christmas" });
+  await answer(pB, qSong.id, { artist: "Mariah", title: "All I Want" });
+  const songRows = (await mv()).answers.filter((a) => a.groupNo === gA);
+  check("each phone answers its own song (2 rows) [Q-4]", songRows.length === 2 && songRows.some((r) => r.slot === "A") && songRows.some((r) => r.slot === "B"));
+  check("A only sees its own song answer", (await me(pA)).data.answer?.value?.title === "Last Christmas");
+
+  section("Round 3 · challenge, timer, bonus, podium [Q-7, Q-8, SC-6, SC-7]");
+  await toPhase("leaderboard");
+  await act("next");
+  const v3 = await Promise.all(P.map(me));
+  const cRound3 = v3.find((v) => v.data.group?.slot === "C").data.me.name;
+  check("round 3: a third different C", ![cBefore, cAfter].includes(cRound3), `${cBefore}, ${cAfter}, ${cRound3}`);
+  await openQuestion(qChallenge.id);
+  const chv = (await me(P[0])).data;
+  check("challenge: nobody answers on the phone", !chv.question.canAnswer);
+  check("challenge answer attempt → 403", (await answer(P[0], qChallenge.id, { text: "x" })).status === 403);
+  await act("timer", { seconds: 60 });
+  check("timer visible on phones", !!(await me(P[0])).data.session.timerEndsAt);
+  const g3 = (await mv()).groups;
+  const preChallenge = Object.fromEntries((await mv()).leaderboard.map((b) => [b.name, b.points]));
+  await M("PUT", `/master/s/${code}/score`, { questionId: qChallenge.id, groupNo: g3[0].no, points: 2 });
+  const postChallenge = Object.fromEntries((await mv()).leaderboard.map((b) => [b.name, b.points]));
+  check("challenge points credited to every group member", g3[0].members.every((m) => postChallenge[m.name] === preChallenge[m.name] + 2));
+  check("…and to nobody else", Object.keys(postChallenge).filter((n) => postChallenge[n] !== preChallenge[n]).length === g3[0].members.length);
+  const bonusTo = P[6];
+  const before = (await mv()).leaderboard.find((b) => b.name === bonusTo.name).points;
+  await M("POST", `/master/s/${code}/adjust`, { playerId: bonusTo.playerId, points: 3, note: "sim bonus" });
+  const after = (await mv()).leaderboard.find((b) => b.name === bonusTo.name).points;
+  check("bonus points to a player", after === before + 3, `${before} → ${after}`);
+  await toPhase("leaderboard");
+  await act("next");
+  const pod = (await me(P[0])).data;
+  check("podium + finished [SC-7]", pod.session.phase === "podium" && pod.session.status === "finished" && pod.leaderboard?.length === 7);
+  const ranks = pod.leaderboard.map((r) => r.rank);
+  check("ranks are sorted, ties share", ranks.every((r, i) => i === 0 || r >= ranks[i - 1]));
+  check("join after finish → 410", (await call("POST", `/s/${code}/join`, { body: { name: "Sen" } })).status === 410);
+  noLeak("podium has no secrets", { ...pod, leaderboard: [] });
+
+  section("TEST-only tools [T-4, T-7]");
+  const t = await M("POST", `/master/s/${code}/bots`, { n: 2 });
+  if (env !== "live") {
+    const code2 = (await M("POST", "/master/sessions")).data.code;
+    cleanup.extraSessions.push(code2);
+    const b = await M("POST", `/master/s/${code2}/bots`, { n: 6 });
+    check("bots added", b.data?.added?.length === 6, JSON.stringify(b.data));
+    await M("POST", `/master/s/${code2}/action`, { action: "start" });
+    const vv = (await M("GET", `/master/s/${code2}`)).data;
+    check("6 bots → 3 groups", vv.groups.length === 3);
+    for (let i = 0; i < 40; i++) {
+      const x = (await M("GET", `/master/s/${code2}`)).data;
+      if (x.session.phase === "open" && x.question && x.question.type !== "challenge") break;
+      await M("POST", `/master/s/${code2}/action`, { action: "next" });
+    }
+    const ba = await M("POST", `/master/s/${code2}/bots/answer`);
+    check("bots answer", ba.data?.answered >= 3, JSON.stringify(ba.data));
+    const rs = await M("POST", `/master/s/${code2}/reset`);
+    const after2 = (await M("GET", `/master/s/${code2}`)).data;
+    check("reset → lobby, players kept", rs.status === 200 && after2.session.phase === "lobby" && after2.players.length === 6);
+  } else {
+    check("bots are refused on LIVE", t.status === 403);
+  }
+}
+
 async function doCleanup() {
   section("Cleanup");
   for (const id of cleanup.questions) await M("DELETE", `/master/questions/${id}`);
   const left = await M("GET", "/master/questions");
   check("sim questions deleted", !(left.data?.questions ?? []).some((x) => cleanup.questions.has(x.id)));
+  for (const c of [cleanup.flowSession, ...cleanup.extraSessions].filter(Boolean)) await M("DELETE", `/master/sessions/${c}`);
   if (cleanup.session) {
     const del = await M("DELETE", `/master/sessions/${cleanup.session}`);
     const gone = await call("GET", `/s/${cleanup.session}`);
@@ -188,6 +447,7 @@ async function doCleanup() {
 
 try {
   await main();
+  await flow();
 } catch (e) {
   check("simulation ran without crashing", false, e.stack ?? String(e));
 } finally {

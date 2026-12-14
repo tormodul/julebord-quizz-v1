@@ -23,7 +23,7 @@
 - [x] 0.2 Scaffold `frontend/` (Vite + React 19 + TS + Tailwind 4, `base: '/julebord-quizz-v1/'`), `api/` (Worker + TS), `shared/`, and the gitignored `private/` folder (`.gitignore`: `private/`, `api/clips-build/`, `api/seed/`, `.dev.vars`, `.secrets.local`) [NF-5]
 - [x] 0.3 Create the D1 databases `julebord-quiz` and `julebord-quiz-test`, and `wrangler.toml` with LIVE + `[env.test]` (`ENV_NAME`, `ALLOWED_ORIGINS`, ASSETS `run_worker_first`) [T-1] §11
 - [ ] 0.4 👤 Choose a `MASTER_PIN`  *(TEST + local: ✅ random PIN in `api/.secrets.local`. LIVE: still to choose)* (≥ 8 chars) → `wrangler secret put MASTER_PIN` (+ `--env test`) and in `api/.secrets.local` [A-1]
-- [x] 0.5 GitHub Actions: build → `gh-pages` (copied from Julia 25's `deploy.yml`, `VITE_API_URL` = the LIVE Worker) · 👤 enable Pages on the `gh-pages` branch *(after the first push)*
+- [x] 0.5 GitHub Actions: build → `gh-pages` (copied from Julia 25's `deploy.yml`, `VITE_API_URL` = the LIVE Worker) · ✅ Pages live at https://tormodul.github.io/julebord-quizz-v1/ (first run green)
 
 ### 1. Backend core (`api/`)
 - [x] 1.1 `migrations/0001_init.sql`: every table in §3 [S-*, GR-*, QM-*]
@@ -40,11 +40,11 @@
 ## 📅 Tue 15 Dec: flow, groups, landing → **milestone: TEST with the join flow** [T-10]
 
 ### 2. Flow and groups (backend)
-- [ ] 2.1 The state machine `lobby → groups → intro → open → locked → reveal → … → leaderboard → podium` + pause + time limit + challenge timer, bumping `version` [F-1…F-8, Q-8, Q-10] §4
-- [ ] 2.2 `groups.ts`: 2s plus one 3 if odd, 500 shuffles → fewest repeat pairs/Cs, slots A/B/C, solo `AB`, re-roll and manual `set` [GR-1…GR-7, GR-10] §5
-- [ ] 2.3 `publicQuestionView(q, slot, phase)`: the **only** path to player and screen data. Split/shared parts, who submits, no `answer_json` before reveal [SP-1…SP-3, QM-2] §6
-- [ ] 2.4 `GET /s/:code/me`, `PUT /s/:code/answer` (rules in §9), `GET /s/:code/screen` [SP-4, F-9]
-- [ ] 2.5 Simulation: 3 rounds of groups (sizes, no repeated C), slot permissions (B can't answer an A-only question), **leak check before reveal** [AT-3, AT-4, AT-10]
+- [x] 2.1 The state machine `lobby → groups → intro → open → locked → reveal → … → leaderboard → podium` + pause + time limit + challenge timer, bumping `version` [F-1…F-8, Q-8, Q-10] §4
+- [x] 2.2 `groups.ts`: 2s plus one 3 if odd, 500 shuffles → fewest repeat pairs/Cs, slots A/B/C, solo `AB`, re-roll and manual `set` [GR-1…GR-7, GR-10] §5
+- [x] 2.3 `publicQuestionView(q, slot, phase)`: the **only** path to player and screen data. Split/shared parts, who submits, no `answer_json` before reveal [SP-1…SP-3, QM-2] §6
+- [x] 2.4 `GET /s/:code/me`, `PUT /s/:code/answer` (rules in §9), `GET /s/:code/screen` [SP-4, F-9]
+- [x] 2.5 Simulation: 3 rounds of groups (sizes, no repeated C), slot permissions (B can't answer an A-only question), **leak check before reveal** [AT-3, AT-4, AT-10]
 
 ### 3. Frontend foundation + landing page
 - [ ] 3.1 `api.ts`: `?api=test|live|local`, namespaced `localStorage` (`jq.test.*` / `jq.live.*`), the 🧪 TEST bar, a `?now=` clock outside LIVE [T-2, T-3, T-8]
