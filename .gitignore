@@ -1,0 +1,16 @@
+# deps / builds
+node_modules/
+dist/
+.wrangler/
+*.tsbuildinfo
+.DS_Store
+
+# 🔒 private: questions, answers, clips, secrets (repo is public)
+private/
+api/clips-build/
+api/seed/
+.dev.vars
+.dev.vars.*
+.secrets.local
+.env
+.env.*

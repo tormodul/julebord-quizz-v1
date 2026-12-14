@@ -1,0 +1,53 @@
+// Julebord Quiz API: Cloudflare Worker + D1 (design.md §2, §11)
+// LIVE = top level · TEST = env.test (its own Worker + its own D1, nothing shared)
+// Secret: MASTER_PIN → `npx wrangler secret put MASTER_PIN [--env test]` (never in this file)
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "julebord-quiz-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-14",
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "preview_urls": false,
+
+  // ---------- LIVE (the party) ----------
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "julebord-quiz",
+      "database_id": "fe072635-85c3-4465-b9d4-ed11370ee6b4",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Music clips (built by scripts/clips.mjs, gitignored). run_worker_first: nothing is public;
+  // the Worker serves a clip only to the phone it is assigned to (design.md §6.1).
+  "assets": { "directory": "./clips-build", "binding": "ASSETS", "run_worker_first": true },
+  "vars": {
+    "ENV_NAME": "live",
+    "ALLOWED_ORIGINS": "https://tormodul.github.io,http://localhost:5173"
+  },
+  "secrets": { "required": ["MASTER_PIN"] },
+
+  "env": {
+    // ---------- TEST: separate Worker + separate database (T-1) ----------
+    "test": {
+      "name": "julebord-quiz-api-test",
+      "workers_dev": true,
+      "preview_urls": false,
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "julebord-quiz-test",
+          "database_id": "38b828c9-a123-426a-b85a-76f230502faf",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "assets": { "directory": "./clips-build", "binding": "ASSETS", "run_worker_first": true },
+      "vars": {
+        "ENV_NAME": "test",
+        "ALLOWED_ORIGINS": "https://tormodul.github.io,http://localhost:5173"
+      },
+      "secrets": { "required": ["MASTER_PIN"] }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+/* Palette from the hero photo (design.md §12). Full theme comes in task 3.2. */
+@theme {
+  --color-night: #0e1424;
+  --color-navy: #1c2a4a;
+  --color-tartan: #b3202a;
+  --color-tartan-deep: #6e1219;
+  --color-teddy: #b07a45;
+  --color-fur: #e3c9a4;
+  --color-gold: #e8c468;
+  --color-snow: #f7f4ee;
+}
+
+html, body { background: var(--color-night); color: var(--color-snow); }

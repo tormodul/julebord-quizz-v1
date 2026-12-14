@@ -1,0 +1,21 @@
+{
+  "name": "julebord-quiz-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "deploy:test": "wrangler deploy --env test",
+    "migrate:local": "wrangler d1 migrations apply julebord-quiz --local",
+    "migrate:test": "wrangler d1 migrations apply julebord-quiz-test --remote --env test",
+    "migrate:live": "wrangler d1 migrations apply julebord-quiz --remote",
+    "simulate": "node scripts/simulate.mjs",
+    "test": "node --test --experimental-strip-types ../shared/*.test.ts",
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "wrangler": "^4.173.1"
+  }
+}
