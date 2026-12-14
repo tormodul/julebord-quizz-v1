@@ -1,6 +1,8 @@
 // Hash router: #/ landing · #/play · #/master · #/screen (design.md §1)
 import { useEffect, useState } from "react";
 import { API_ENV, API_URL, IS_LIVE, api } from "./api";
+import Landing from "./pages/Landing";
+import Play from "./pages/Play";
 import hero from "../../images/main-image.jpeg";
 
 function useHashRoute() {
@@ -46,11 +48,12 @@ function Placeholder({ title }: { title: string }) {
 
 export default function App() {
   const route = useHashRoute();
-  const title = { "/": "Forside", "/play": "Spiller", "/master": "Quizmaster", "/screen": "Storskjerm" }[route] ?? "Forside";
+  const page =
+    route === "/play" ? <Play /> : route === "/master" ? <Placeholder title="Quizmaster" /> : route === "/screen" ? <Placeholder title="Storskjerm" /> : <Landing />;
   return (
     <>
       <TestBar />
-      <Placeholder title={title} />
+      <div className={IS_LIVE ? "" : "pt-7"}>{page}</div>
     </>
   );
 }

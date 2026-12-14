@@ -1,0 +1,54 @@
+// Shapes of the API views (mirrors api/src/flow.ts)
+import type { AnswerSlot, Category, Part, QuestionType, Slot } from "../../shared/types";
+
+export type Phase = "lobby" | "groups" | "intro" | "open" | "locked" | "reveal" | "leaderboard" | "podium";
+
+export type SessionSummary = {
+  code: string;
+  status: "lobby" | "live" | "finished";
+  phase: Phase;
+  round: number;
+  category: Category;
+  rounds: number;
+  paused: boolean;
+  board: boolean;
+  endsAt: string | null;
+  timerEndsAt: string | null;
+  pollMs: number;
+  version: number;
+  serverNow: string;
+};
+
+export type QuestionView = {
+  id: string;
+  type: QuestionType;
+  category: Category;
+  number: number;
+  count: number;
+  shared: Part;
+  split: boolean;
+  part: Part | null;
+  options: string[] | null;
+  canAnswer: boolean;
+  answerSlot: AnswerSlot;
+  points: number;
+  timeLimitS: number | null;
+  correct?: number | string | null;
+  note?: string | null;
+};
+
+export type AnswerValue = { choice?: number; text?: string; number?: number; artist?: string; title?: string };
+export type BoardEntry = { name: string; points: number; rank: number; me?: boolean };
+
+export type PlayerView = {
+  session: SessionSummary;
+  me: { id: string; name: string; points: number; rank: number | null; of: number };
+  group: { no: number; slot: Slot; mates: { name: string; slot: Slot }[] } | null;
+  players?: string[];
+  leaderboard?: BoardEntry[];
+  question?: QuestionView;
+  answer?: { slot: string; value: AnswerValue | null; points?: number | null } | null;
+  clip?: { available: boolean };
+  song?: { title: string; artist: string; spotifyUrl?: string; coverUrl?: string } | null;
+  groupPoints?: number;
+};

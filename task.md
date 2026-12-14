@@ -47,10 +47,10 @@
 - [x] 2.5 Simulation: 3 rounds of groups (sizes, no repeated C), slot permissions (B can't answer an A-only question), **leak check before reveal** [AT-3, AT-4, AT-10]
 
 ### 3. Frontend foundation + landing page
-- [ ] 3.1 `api.ts`: `?api=test|live|local`, namespaced `localStorage` (`jq.test.*` / `jq.live.*`), the 🧪 TEST bar, a `?now=` clock outside LIVE [T-2, T-3, T-8]
-- [ ] 3.2 `theme.css`: palette, CSS tartan band, Bricolage Grotesque + Inter (`@fontsource`), category colours [D-1…D-3] §12
-- [ ] 3.3 **Landing page**: the hero photo full-bleed (`object-position: 50% 30%`), snowfall, the countdown (ported from Countdown Julia, target `Date.UTC(2026, 11, 19, 17, 0, 0)`), the zero state, the category teaser, the code (5 boxes) + name, `?code=` prefill, "Fortsett som …" [L-1…L-10]
-- [ ] 3.4 Player shell `#/play`: polling with `pollMs` + a `visibilitychange` pause, the header (category · question no. · ⭐ points · #rank), the lobby and "Finn gruppen din" screens [F-1, F-9, GR-5, SC-5]
+- [x] 3.1 `api.ts`: `?api=test|live|local`, namespaced `localStorage` (`jq.test.*` / `jq.live.*`), the 🧪 TEST bar, a `?now=` clock outside LIVE [T-2, T-3, T-8]
+- [x] 3.2 `theme.css`: palette, CSS tartan band, Bricolage Grotesque + Inter (`@fontsource`), category colours [D-1…D-3] §12
+- [x] 3.3 **Landing page**: the hero photo full-bleed (`object-position: 50% 30%`), snowfall, the countdown (ported from Countdown Julia, target `Date.UTC(2026, 11, 19, 17, 0, 0)`), the zero state, the category teaser, the code (5 boxes) + name, `?code=` prefill, "Fortsett som …" [L-1…L-10]
+- [x] 3.4 Player shell `#/play`: polling with `pollMs` + a `visibilitychange` pause, the header (category · question no. · ⭐ points · #rank), the lobby and "Finn gruppen din" screens [F-1, F-9, GR-5, SC-5]
 - [ ] 3.5 Deploy TEST + Pages · 👤 **check on your phone**: open `…/?api=test`, see the yellow bar, the countdown with `?now=2026-12-19T17:59:50` hitting zero, join a test session [AT-1, AT-2, AT-14]
 
 ---
@@ -58,7 +58,7 @@
 ## 📅 Wed 16 Dec: questions, scoring, quizmaster, presenter screen
 
 ### 4. Questions and scoring
-- [ ] 4.1 Player phase screens: intro, open (choice / text / number, split view per slot, "Makkeren din svarer 🗣️"), autosave + local queue + "✓ Svar levert", locked, reveal (✅/❌, points, confetti, a roast), leaderboard, podium, pause overlay [Q-1…Q-3, SP-5, F-6, F-7, SC-7, NF-3]
+- [x] 4.1 Player phase screens *(done 14 Dec; song playback comes in 7.4)*: intro, open (choice / text / number, split view per slot, "Makkeren din svarer 🗣️"), autosave + local queue + "✓ Svar levert", locked, reveal (✅/❌, points, confetti, a roast), leaderboard, podium, pause overlay [Q-1…Q-3, SP-5, F-6, F-7, SC-7, NF-3]
 - [ ] 4.2 Auto-scoring at reveal: choice, number (closest + ties), never overwriting manual scores · individual totals via groups · adjustments [SC-1…SC-6, GR-6] §7
 - [ ] 4.3 Challenges: instructions (optionally split), a timer on all phones, master scoring ✓/½/✗ [Q-7, Q-8]
 
@@ -89,7 +89,7 @@
 - [ ] 7.7 Simulation: A and B get different clips, a phone can't fetch another phone's clip, no title or artist in any player response before reveal [AT-6]
 
 ### 8. Slot C
-- [ ] 8.1 `SlotCSong`: the Spotify embed `2xApGjvGHM3xrawfnArFzD` in a "Du er DJ 🎧" card, unmounted during music questions and challenge timers [GR-8, GR-9]
+- [x] 8.1 `SlotCSong` *(the track is "The Santa Claus Boogie" by The Tractors 🎸)*: the Spotify embed `2xApGjvGHM3xrawfnArFzD` in a "Du er DJ 🎧" card, unmounted during music questions and challenge timers [GR-8, GR-9]
 - [ ] 8.2 Deploy TEST · 👤 **full playthrough on real phones** (at least 1 iPhone, with silent mode on!) + bots: all 3 rounds, reshuffle, music, challenges, podium [AT-1…AT-14]. Write down everything that feels off
 
 ---
