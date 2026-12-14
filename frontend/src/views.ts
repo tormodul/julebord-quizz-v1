@@ -1,5 +1,5 @@
 // Shapes of the API views (mirrors api/src/flow.ts)
-import type { AnswerSlot, Category, Part, QuestionType, Slot } from "../../shared/types";
+import type { AnswerSlot, Category, Part, Question, QuestionType, Slot } from "../../shared/types";
 
 export type Phase = "lobby" | "groups" | "intro" | "open" | "locked" | "reveal" | "leaderboard" | "podium";
 
@@ -52,3 +52,18 @@ export type PlayerView = {
   song?: { title: string; artist: string; spotifyUrl?: string; coverUrl?: string } | null;
   groupPoints?: number;
 };
+
+// ---------------------------------------------------------------- master (mirrors masterView in api/src/flow.ts)
+
+export type MasterAnswer = { groupNo: number; slot: string; value: AnswerValue | null; points: number | null; auto: number | null; updatedAt: string };
+export type MasterView = {
+  session: SessionSummary;
+  qIndex: number;
+  roundQuestions: Question[];
+  question: Question | null;
+  players: { id: string; name: string; isBot: boolean; lastSeen: string | null }[];
+  groups: { no: number; members: { id: string; name: string; slot: Slot; isBot: boolean }[] }[];
+  answers: MasterAnswer[];
+  leaderboard: { id: string; name: string; isBot: boolean; points: number; rank: number }[];
+};
+export type SessionListItem = { code: string; status: string; phase: string; round: number; created_at: string; players: number };

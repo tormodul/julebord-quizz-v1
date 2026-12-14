@@ -59,16 +59,16 @@
 
 ### 4. Questions and scoring
 - [x] 4.1 Player phase screens *(done 14 Dec; song playback comes in 7.4)*: intro, open (choice / text / number, split view per slot, "Makkeren din svarer 🗣️"), autosave + local queue + "✓ Svar levert", locked, reveal (✅/❌, points, confetti, a roast), leaderboard, podium, pause overlay [Q-1…Q-3, SP-5, F-6, F-7, SC-7, NF-3]
-- [ ] 4.2 Auto-scoring at reveal: choice, number (closest + ties), never overwriting manual scores · individual totals via groups · adjustments [SC-1…SC-6, GR-6] §7
-- [ ] 4.3 Challenges: instructions (optionally split), a timer on all phones, master scoring ✓/½/✗ [Q-7, Q-8]
+- [x] 4.2 Auto-scoring at reveal: choice, number (closest + ties), never overwriting manual scores · individual totals via groups · adjustments [SC-1…SC-6, GR-6] §7
+- [x] 4.3 Challenges: instructions (optionally split), a timer on all phones, master scoring ✓/½/✗ [Q-7, Q-8]
 
 ### 5. Quizmaster `#/master`
-- [ ] 5.1 PIN login (stored), session list/create, code + QR (`qrcode`) [A-1, S-5]
-- [ ] 5.2 **Live** tab: one giant "next action" button, the current question **with the correct answer**, answered status + answers per group with ✓/½/✗, Back/Pause/Timer/Leaderboard/Skip/Finish (confirm) [F-2…F-5, SC-3, QM-4]
-- [ ] 5.3 **Grupper** tab: group cards, re-roll, move a player, mark solo [GR-2, GR-7]
-- [ ] 5.4 **Spørsmål** tab: the editor per category (shared text, A/B parts, type, options, answer, aliases, points, time limit), drag to reorder, active toggle, export/import [QM-1, QM-3]
-- [ ] 5.5 **Poeng** tab: totals, bonus/penalty [SC-4, SC-6]
-- [ ] 5.6 **🧪 Test** tab (only outside LIVE): "+6 bots", "🤖 Bots svarer nå", reset session [T-4, T-7]
+- [x] 5.1 PIN login (stored), session list/create, code + QR (`qrcode`) [A-1, S-5]
+- [x] 5.2 **Live** tab: one giant "next action" button, the current question **with the correct answer**, answered status + answers per group with ✓/½/✗, Back/Pause/Timer/Leaderboard/Skip/Finish (confirm) [F-2…F-5, SC-3, QM-4]
+- [x] 5.3 **Grupper** tab: group cards, re-roll, move a player, mark solo [GR-2, GR-7]
+- [x] 5.4 **Spørsmål** tab: the editor per category (shared text, A/B parts, type, options, answer, aliases, points, time limit), drag to reorder, active toggle, export/import [QM-1, QM-3]
+- [x] 5.5 **Poeng** tab: totals, bonus/penalty [SC-4, SC-6]
+- [x] 5.6 **🧪 Test** tab (only outside LIVE): "+6 bots", "🤖 Bots svarer nå", reset session [T-4, T-7]
 
 ### 6. Presenter `#/screen`
 - [ ] 6.1 16:9 views: lobby (blurred hero, huge code + QR, names), groups, intro, question (shared text only, timer ring, ✓ count), reveal, animated leaderboard, podium, fullscreen button [D-6…D-8]

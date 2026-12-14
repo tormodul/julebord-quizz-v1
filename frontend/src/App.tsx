@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { API_ENV, API_URL, IS_LIVE, api } from "./api";
 import Landing from "./pages/Landing";
 import Play from "./pages/Play";
+import Master from "./pages/master/Master";
 import hero from "../../images/main-image.jpeg";
 
 function useHashRoute() {
@@ -49,7 +50,7 @@ function Placeholder({ title }: { title: string }) {
 export default function App() {
   const route = useHashRoute();
   const page =
-    route === "/play" ? <Play /> : route === "/master" ? <Placeholder title="Quizmaster" /> : route === "/screen" ? <Placeholder title="Storskjerm" /> : <Landing />;
+    route === "/play" ? <Play /> : route === "/master" ? <Master /> : route === "/screen" ? <Placeholder title="Storskjerm" /> : <Landing />;
   return (
     <>
       <TestBar />
