@@ -83,10 +83,12 @@ export function validateQuestion(input: Record<string, unknown>, id: string): Qu
   const partB = part(input.partB, "partB");
   if (!!partA !== !!partB) bad("a split question needs both partA and partB");
 
-  const answerSlot = (input.answerSlot ?? (type === "song" ? "each" : "any")) as AnswerSlot;
-  if (!["A", "B", "any", "each"].includes(answerSlot)) bad("answerSlot must be A, B, any or each");
-  if (type === "song" && answerSlot !== "each") bad("song questions are answered by each phone (answerSlot = each)");
-  if (type !== "song" && answerSlot === "each") bad("answerSlot = each is only for song questions");
+  const songish = type === "song" || type === "songtext";
+  const answerSlot = (input.answerSlot ?? (songish ? "pass" : "any")) as AnswerSlot;
+  if (!["A", "B", "any", "each", "pass"].includes(answerSlot)) bad("answerSlot must be A, B, any, each or pass");
+  if (type === "song" && answerSlot !== "each" && answerSlot !== "pass") bad("song questions use answerSlot each or pass");
+  if (type === "songtext" && answerSlot !== "pass") bad("songtext questions use answerSlot pass");
+  if (!songish && (answerSlot === "each" || answerSlot === "pass")) bad("answerSlot each/pass is only for song questions");
 
   let options: string[] | null = null;
   if (type === "choice") {

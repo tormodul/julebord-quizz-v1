@@ -17,7 +17,7 @@ type ScreenData = {
   leaderboard?: BoardEntry[];
   question?: QuestionView;
   answered?: { groups: number; of: number };
-  songs?: { title: string; artist: string; coverUrl?: string }[];
+  songs?: { title: string; artist: string; coverUrl?: string; answer?: string | null }[];
 };
 
 const codeFromHash = () => new URLSearchParams(location.hash.split("?")[1] ?? "").get("code")?.toUpperCase() ?? null;
@@ -248,9 +248,9 @@ function QuestionStage({
               🤫 A og B har hver sin del på mobilen. Snakk sammen!
             </p>
           )}
-          {q.type === "song" && !reveal && (
+          {(q.type === "song" || q.type === "songtext") && !reveal && (
             <p className="mt-[2vh] text-fur" style={{ fontSize: fs(38) }}>
-              🎧 Hver mobil spiller sin egen hemmelige låt
+              {q.plays ? `🎧 Mobil ${q.plays} spiller en hemmelig låt. Mobil ${q.plays === "A" ? "B" : "A"} svarer!` : "🎧 Hver mobil spiller sin egen hemmelige låt"}
             </p>
           )}
         </div>
@@ -297,6 +297,11 @@ function QuestionStage({
                 <p className="text-fur" style={{ fontSize: fs(30) }}>
                   {sg.artist}
                 </p>
+                {sg.answer && (
+                  <p className="font-bold text-gold" style={{ fontSize: fs(34) }}>
+                    → {sg.answer}
+                  </p>
+                )}
               </div>
             </div>
           ))}

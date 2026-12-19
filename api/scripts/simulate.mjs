@@ -143,7 +143,7 @@ async function main() {
   const upd = await M("PUT", `/master/questions/${qid}`, { points: 2, timeLimitS: 30 });
   check("update question", upd.status === 200 && upd.data?.points === 2 && upd.data?.timeLimitS === 30);
   const song = await M("POST", "/master/questions", { category: "music", type: "song", shared: { text: "sim: Hvilken sang er dette?" } });
-  check("create song question (answerSlot defaults to each)", song.status === 200 && song.data?.answerSlot === "each");
+  check("create song question (answerSlot defaults to pass)", song.status === 200 && song.data?.answerSlot === "pass");
   if (song.data?.id) cleanup.questions.add(song.data.id);
   const ch = await M("POST", "/master/questions", { category: "challenge", type: "challenge", shared: { text: "sim: Bygg et tårn av servietter" }, timeLimitS: 60 });
   check("create challenge", ch.status === 200);
@@ -203,7 +203,9 @@ async function flow() {
   const qText = await mk({ category: "basic", type: "text", shared: { text: "sim: Fritekst" }, answer: { correct: `${SECRET}-text` }, sort: 100003 });
   const qSkip = await mk({ category: "basic", type: "text", shared: { text: "sim: Hoppes over" }, answer: { correct: "x" }, sort: 100004 });
   const qTimed = await mk({ category: "basic", type: "text", shared: { text: "sim: Tidsbegrenset" }, answer: { correct: "y" }, timeLimitS: 5, sort: 100005 });
-  const qSong = await mk({ category: "music", type: "song", shared: { text: "sim: Hvilken sang?" }, sort: 100001 });
+  const qSong = await mk({ category: "music", type: "song", answerSlot: "each", shared: { text: "sim: Hvilken sang?" }, sort: 100001 });
+  const qPass = await mk({ category: "music", type: "song", shared: { text: "sim: Én spiller, én svarer" }, sort: 100002 });
+  const qCat = await mk({ category: "music", type: "songtext", shared: { text: "sim: Hvilket sted handler låta om?" }, sort: 100003 });
   const qChallenge = await mk({ category: "challenge", type: "challenge", shared: { text: "sim: Bygg et tårn" }, sort: 100001 });
 
   const code = (await M("POST", "/master/sessions")).data.code;
@@ -402,6 +404,41 @@ async function flow() {
   const rows = (await mv()).answers.filter((a) => a.groupNo === gA);
   check("correct artist+title → full points at reveal", rows.find((r) => r.slot === "A")?.points > 0, JSON.stringify(rows));
   check("no clip after the question is revealed", (await fetch(`${API}/s/${code}/clip`, { headers: { Authorization: `Bearer ${pA.token}` } })).status === 404);
+
+  section("One phone plays, the other answers + song → category [Q-4]");
+  const clipFor = (p) => fetch(`${API}/s/${code}/clip`, { headers: { Authorization: `Bearer ${p.token}` } }).then((r) => r.status);
+  const v1 = await openQuestion(qPass.id);
+  const plays1 = v1.question.plays;
+  check("pass question: one phone plays", plays1 === "A" || plays1 === "B", String(plays1));
+  const [player1, answerer1] = plays1 === "A" ? [pA, pB] : [pB, pA];
+  const pv = (await me(player1)).data;
+  const av = (await me(answerer1)).data;
+  check("playing phone: plays, can't answer", pv.clip?.plays === true && !pv.question.canAnswer);
+  check("other phone: answers, doesn't play", av.clip?.plays === false && av.question.canAnswer);
+  check("playing phone can't submit", (await answer(player1, qPass.id, { artist: "x", title: "y" })).status === 403);
+  await M("PUT", `/master/s/${code}/assignments`, { questionId: qPass.id, groupNo: gA, slot: "P", clipId: clip?.id });
+  check("playing phone gets the audio", (await clipFor(player1)) === 200);
+  check("answering phone gets no audio", (await clipFor(answerer1)) === 404);
+  await answer(answerer1, qPass.id, { artist: "The Tractors", title: "Santa Claus Boogie" });
+  check("answer shared with the group", (await me(player1)).data.answer?.value?.title === "Santa Claus Boogie");
+  await toPhase("reveal");
+  check("pass: right artist+title → points", (await mv()).answers.find((a) => a.groupNo === gA)?.points > 0);
+  check("pass: song shown to both phones at reveal", (await me(player1)).data.song?.title === clip?.title && (await me(answerer1)).data.song?.title === clip?.title);
+
+  const v2c = await openQuestion(qCat.id);
+  check("next pass question swaps who plays", v2c.question.plays && v2c.question.plays !== plays1, `${plays1} → ${v2c.question.plays}`);
+  const [player2, answerer2] = v2c.question.plays === "A" ? [pA, pB] : [pB, pA];
+  check("songtext: answerer gets a text answer", (await me(answerer2)).data.question.canAnswer && !(await me(player2)).data.question.canAnswer);
+  const set2 = await M("PUT", `/master/s/${code}/assignments`, { questionId: qCat.id, groupNo: gA, slot: "P", clipId: clip?.id, answer: "Nordpolen / North Pole" });
+  check("assign song + expected answer", set2.status === 200 && (await mv()).assignments.some((a) => a.questionId === qCat.id && a.answer === "Nordpolen / North Pole"));
+  check("answer not visible to phones before reveal", !JSON.stringify((await me(answerer2)).data).includes("Nordpolen"));
+  check("songtext: playing phone gets the audio", (await clipFor(player2)) === 200);
+  await answer(answerer2, qCat.id, { text: "north pol" });
+  await toPhase("reveal");
+  check("songtext: typo-tolerant match on any alternative → points", (await mv()).answers.find((a) => a.groupNo === gA)?.points === 1);
+  check("songtext: expected answer shown at reveal", (await me(answerer2)).data.song?.answer === "Nordpolen / North Pole");
+  const scrCat = (await call("GET", `/s/${code}/screen`)).data;
+  check("screen shows song + answer at reveal", scrCat.songs?.some((x) => x.answer === "Nordpolen / North Pole"));
 
   section("Round 3 · challenge, timer, bonus, podium [Q-7, Q-8, SC-6, SC-7]");
   await toPhase("leaderboard");

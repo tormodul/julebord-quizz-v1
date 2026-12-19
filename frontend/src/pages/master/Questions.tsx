@@ -10,7 +10,8 @@ const TYPE_LABEL: Record<QuestionType, string> = {
   choice: "Flervalg",
   text: "Fritekst (du dømmer)",
   number: "Tall (nærmest vinner)",
-  song: "Låt (hver mobil sin låt)",
+  song: "Låt: artist + tittel",
+  songtext: "Låt → kategori (f.eks. sted)",
   challenge: "Utfordring (du dømmer)",
 };
 
@@ -25,6 +26,7 @@ type Draft = {
   partB: string;
   optionsHolder: "A" | "B" | "both" | "none";
   answerSlot: "A" | "B" | "any";
+  songMode: "pass" | "each";
   options: string[];
   correctIndex: number;
   correctValue: string;
@@ -45,6 +47,7 @@ const empty = (category: Category = "basic"): Draft => ({
   partB: "",
   optionsHolder: "B",
   answerSlot: "any",
+  songMode: "pass",
   options: ["", "", "", ""],
   correctIndex: 0,
   correctValue: "",
@@ -67,7 +70,8 @@ function toDraft(q: Question): Draft {
     partA: q.partA?.text ?? "",
     partB: q.partB?.text ?? "",
     optionsHolder: holder,
-    answerSlot: q.answerSlot === "each" ? "any" : q.answerSlot,
+    answerSlot: q.answerSlot === "each" || q.answerSlot === "pass" ? "any" : q.answerSlot,
+    songMode: q.answerSlot === "each" ? "each" : "pass",
     options: q.options ?? ["", "", "", ""],
     correctIndex: typeof q.answer?.correct === "number" && q.type === "choice" ? q.answer.correct : 0,
     correctValue: q.type !== "choice" && q.answer?.correct !== undefined ? String(q.answer.correct) : "",
@@ -92,10 +96,10 @@ function toBody(d: Draft) {
     shared: { text: d.text.trim(), image: d.image.trim() || undefined },
     partA: d.split ? { text: d.partA.trim(), showsOptions: shows("A") || undefined } : null,
     partB: d.split ? { text: d.partB.trim(), showsOptions: shows("B") || undefined } : null,
-    answerSlot: d.type === "song" ? "each" : d.type === "challenge" ? "any" : d.answerSlot,
+    answerSlot: d.type === "song" ? d.songMode : d.type === "songtext" ? "pass" : d.type === "challenge" ? "any" : d.answerSlot,
     options,
     answer:
-      d.type === "song" || d.type === "challenge"
+      d.type === "song" || d.type === "songtext" || d.type === "challenge"
         ? d.note.trim()
           ? { note: d.note.trim() }
           : null
@@ -267,7 +271,21 @@ function Editor({ draft, onCancel, onSave }: { draft: Draft; onCancel: () => voi
         <input className={field} value={d.image} placeholder="https://…" onChange={(e) => set("image", e.target.value)} />
       </label>
 
-      {d.type !== "song" && (
+      {d.type === "song" && (
+        <label className="block">
+          <Label>Hvordan spilles låta?</Label>
+          <select className={field} value={d.songMode} onChange={(e) => set("songMode", e.target.value as Draft["songMode"])}>
+            <option value="pass">Én mobil spiller, den andre svarer (A/B veksler automatisk)</option>
+            <option value="each">Hver mobil får sin egen låt og svarer selv</option>
+          </select>
+        </label>
+      )}
+      {d.type === "songtext" && (
+        <p className="rounded-lg bg-white/5 p-3 text-sm text-fur">
+          Én mobil spiller låta, den andre skriver svaret (A/B veksler automatisk). Skriv kategorien i spørsmålet, f.eks. «Hvilket sted handler låta om?». Fasit per gruppe settes i 🎵 Musikk-fanen.
+        </p>
+      )}
+      {d.type !== "song" && d.type !== "songtext" && (
         <label className="flex items-center gap-2 font-semibold">
           <input type="checkbox" checked={d.split} onChange={(e) => set("split", e.target.checked)} className="h-5 w-5" />
           Delt spørsmål: mobil A og B ser hver sin del

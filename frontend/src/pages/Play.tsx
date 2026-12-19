@@ -208,6 +208,10 @@ function Question({ data, id, serverNow, onSaved }: { data: PlayerView; id: Iden
         </div>
       )}
 
+      {(q.type === "song" || q.type === "songtext") && slot && slot !== "C" && (
+        <SongBox q={q} data={data} id={id} slot={slot} />
+      )}
+
       {q.type === "challenge" ? (
         <div className="card p-5 text-center">
           <h2 className="text-3xl font-black">{t.challengeTitle}</h2>
@@ -220,12 +224,12 @@ function Question({ data, id, serverNow, onSaved }: { data: PlayerView; id: Iden
       ) : (
         <>
           {q.options && <Options options={q.options} disabled />}
-          {slot !== "C" && slot && <p className="text-center text-lg text-fur">{t.partnerAnswers}</p>}
+          {slot !== "C" && slot && !q.plays && <p className="text-center text-lg text-fur">{t.partnerAnswers}</p>}
           {hasSaved && <p className="text-center font-bold text-ok">{t.saved}</p>}
         </>
       )}
 
-      {slot === "C" && (q.type === "song" ? <p className="text-center text-xl">{t.slotCQuiet}</p> : !(timer && timer > 0) && <SlotCSong />)}
+      {slot === "C" && (q.type === "song" || q.type === "songtext" ? <p className="text-center text-xl">{t.slotCQuiet}</p> : !(timer && timer > 0) && <SlotCSong />)}
 
       {s.phase === "locked" && <p className="text-center font-display text-xl font-bold">{t.locked}</p>}
     </section>
@@ -311,13 +315,9 @@ function AnswerInput({ q, data, id, open, onSaved }: { q: QuestionView; data: Pl
       {q.type === "number" && (
         <input className={`${input} text-center font-display text-3xl`} disabled={!open} inputMode="decimal" placeholder={t.numberHere} value={value.number ?? ""} onChange={(e) => change({ number: e.target.value as unknown as number })} />
       )}
+      {q.type === "songtext" && <input className={input} disabled={!open} placeholder={t.typeHere} value={value.text ?? ""} onChange={(e) => change({ text: e.target.value })} />}
       {q.type === "song" && (
         <>
-          {data.clip?.available && data.clip.key ? (
-            <ClipPlayer code={id.code} token={id.token} clipKey={data.clip.key} />
-          ) : (
-            <div className="card p-6 text-center text-fur">⏳ Quizmasteren har ikke gitt deg en låt ennå…</div>
-          )}
           <input className={input} disabled={!open} placeholder={t.artist} value={value.artist ?? ""} onChange={(e) => change({ ...value, artist: e.target.value })} />
           <input className={input} disabled={!open} placeholder={t.songTitle} value={value.title ?? ""} onChange={(e) => change({ ...value, title: e.target.value })} />
         </>
@@ -327,6 +327,22 @@ function AnswerInput({ q, data, id, open, onSaved }: { q: QuestionView; data: Pl
       </p>
     </div>
   );
+}
+
+// ---------------------------------------------------------------- song questions [Q-4]
+/** The player (with the hidden clip), or a note saying who plays it. */
+function SongBox({ q, data, id, slot }: { q: QuestionView; data: PlayerView; id: Identity; slot: string }) {
+  if (data.clip?.available && data.clip.key) {
+    return (
+      <>
+        <ClipPlayer code={id.code} token={id.token} clipKey={data.clip.key} />
+        {q.plays && slot !== "AB" && <p className="text-center text-lg text-fur">🎧 Spill låta for makkeren din. {q.plays === "A" ? "B" : "A"} svarer!</p>}
+      </>
+    );
+  }
+  if (q.plays && !data.clip?.plays)
+    return <div className="card p-5 text-center text-xl font-semibold">🎧 Mobil {q.plays} spiller låta. Hør godt etter og svar!</div>;
+  return <div className="card p-6 text-center text-fur">⏳ Quizmasteren har ikke valgt en låt til dere ennå…</div>;
 }
 
 // ---------------------------------------------------------------- slot C [GR-8, GR-9]
@@ -392,13 +408,20 @@ function Reveal({ data }: { data: PlayerView }) {
           )}
         </div>
       )}
-      {q.type === "song" && data.song && (
+      {(q.type === "song" || q.type === "songtext") && data.song && (
         <div className="card flex items-center gap-4 p-4">
           {data.song.coverUrl && <img src={data.song.coverUrl} alt="" className="h-20 w-20 rounded-lg" />}
           <div>
             <p className="font-display text-xl font-black">{data.song.title}</p>
             <p className="text-fur">{data.song.artist}</p>
           </div>
+        </div>
+      )}
+      {q.type === "songtext" && data.song?.answer && (
+        <div className="card p-4 text-center">
+          <p className="text-sm uppercase tracking-widest text-fur">{t.correctWas}</p>
+          <p className="font-display text-3xl font-black text-gold">{data.song.answer}</p>
+          {data.answer?.value?.text && <p className="mt-1 text-fur">Dere svarte: {data.answer.value.text}</p>}
         </div>
       )}
       {q.note && <p className="text-center text-sm text-fur">{q.note}</p>}

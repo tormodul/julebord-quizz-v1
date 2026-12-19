@@ -31,6 +31,7 @@ export type QuestionView = {
   options: string[] | null;
   canAnswer: boolean;
   answerSlot: AnswerSlot;
+  plays?: "A" | "B" | null;
   points: number;
   timeLimitS: number | null;
   correct?: number | string | null;
@@ -48,8 +49,8 @@ export type PlayerView = {
   leaderboard?: BoardEntry[];
   question?: QuestionView;
   answer?: { slot: string; value: AnswerValue | null; points?: number | null } | null;
-  clip?: { available: boolean; key?: string | null };
-  song?: { title: string; artist: string; spotifyUrl?: string; coverUrl?: string } | null;
+  clip?: { plays?: boolean; available: boolean; key?: string | null };
+  song?: { title: string; artist: string; spotifyUrl?: string; coverUrl?: string; answer?: string | null } | null;
   groupPoints?: number;
 };
 
@@ -67,6 +68,6 @@ export type MasterView = {
   leaderboard: { id: string; name: string; isBot: boolean; points: number; rank: number }[];
   assignments: Assignment[];
 };
-export type Assignment = { questionId: string; round: number; groupNo: number; slot: "A" | "B"; clipId: string; title: string; artist: string };
+export type Assignment = { questionId: string; round: number; groupNo: number; slot: "A" | "B" | "P"; clipId: string; answer: string | null; title: string; artist: string };
 export type Clip = { id: string; title: string; artist: string; spotifyId: string | null; spotifyUrl: string | null; coverUrl: string | null; durationS: number | null };
 export type SessionListItem = { code: string; status: string; phase: string; round: number; created_at: string; players: number };

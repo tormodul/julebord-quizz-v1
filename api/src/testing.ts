@@ -50,13 +50,15 @@ export async function botsAnswer(env: Env, code: string) {
         return { text: ["Julenissen", "Vet ikke 🤷", String(q.answer?.correct ?? "Ribbe")][rand(3)] };
       case "song":
         return { artist: ["Wham", "Mariah Carey", "Ukjent"][rand(3)], title: ["Last Christmas", "All I Want for Christmas", "Jingle Bells"][rand(3)] };
+      case "songtext":
+        return { text: ["Las Vegas", "Paris", "Bergen"][rand(3)] };
       default:
         return {};
     }
   };
   const stmts = [];
   for (const g of results.filter((r) => r.all_bots === 1)) {
-    for (const slot of q.type === "song" ? ["A", "B"] : ["*"]) {
+    for (const slot of q.type === "song" && !q.plays ? ["A", "B"] : ["*"]) {
       stmts.push(
         env.DB.prepare(
           `INSERT INTO answers (session, question_id, round, group_no, slot, value_json, by_player, updated_at)

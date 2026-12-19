@@ -1,6 +1,6 @@
 // The live flow: state machine, views per role, answers, scoring (design.md §4, §6, §7, §9)
 import { isMatch } from "../../shared/match";
-import { CATEGORIES, type Category, type Question, type Slot } from "../../shared/types";
+import { CATEGORIES, isSongType, type Category, type Question, type Slot } from "../../shared/types";
 import type { PlayerRow } from "./auth";
 import { shuffleGroups } from "./groups";
 import { sessionAssignments } from "./clips";
@@ -24,8 +24,25 @@ export async function roundQuestions(env: Env, code: string, round: number): Pro
   )
     .bind(category, code)
     .all();
-  return results.map((r) => fromRow(r as never));
+  // "pass" songs alternate through the round: 1st A plays/B answers, 2nd B plays/A answers, …
+  let k = 0;
+  return results.map((r) => {
+    const q = fromRow(r as never);
+    if (q.answerSlot !== "pass") return q;
+    const plays = k++ % 2 === 0 ? "A" : "B";
+    return { ...q, plays, answerSlot: plays === "A" ? "B" : "A" } as Question;
+  });
 }
+
+/** Which clip_assignments slot this phone plays for a song question, or null (doesn't play).
+ *  "pass" questions have one song per group (slot "P"); "each" questions one per phone (A/B). */
+export function clipSlotFor(q: Question, slot: Slot): string | null {
+  if (!isSongType(q.type) || slot === "C") return null;
+  if (q.plays) return slot === q.plays || slot === "AB" ? "P" : null;
+  return songSlot(slot);
+}
+/** The group's song for the reveal (whoever played it). */
+const revealSlot = (q: Question, slot: Slot) => (q.plays ? "P" : songSlot(slot));
 
 /** Phase with the time limit applied lazily: an expired open question counts as locked [Q-10]. */
 export function effectivePhase(s: Session): Phase {
@@ -120,6 +137,7 @@ export function publicQuestionView(q: Question, slot: ViewSlot | null, phase: Ph
     options: showOptions ? q.options : null,
     canAnswer: answers && slot !== "C" && slot !== "screen",
     answerSlot: q.answerSlot,
+    plays: q.plays ?? null,
     points: q.points,
     timeLimitS: q.timeLimitS,
   };
@@ -169,21 +187,22 @@ export async function playerView(env: Env, code: string, player: PlayerRow) {
       out.question = publicQuestionView(q, me?.slot ?? null, phase, s.q_index, qs.length);
       if (me) {
         const rows = await groupAnswers(env, s.code, q.id, me.group_no);
-        const visible = q.type === "song" ? rows.filter((r) => r.slot === songSlot(me.slot)) : rows;
+        const visible = q.type === "song" && !q.plays ? rows.filter((r) => r.slot === songSlot(me.slot)) : rows;
         out.answer = visible.map((r) => ({
           slot: r.slot,
           value: r.value_json ? JSON.parse(r.value_json) : null,
           points: phase === "reveal" ? r.points : undefined,
         }))[0] ?? null;
-        if (q.type === "song") {
-          // the clip is fetched separately (GET /s/:code/clip); here only whether one exists
+        if (isSongType(q.type)) {
+          // the clip is fetched separately (GET /s/:code/clip); here only whether this phone plays one
+          const mySlot = clipSlotFor(q, me.slot);
           const a = await env.DB.prepare(
-            "SELECT clip_id FROM clip_assignments WHERE session = ? AND question_id = ? AND group_no = ? AND slot = ?",
+            "SELECT clip_id, answer FROM clip_assignments WHERE session = ? AND question_id = ? AND group_no = ? AND slot = ?",
           )
-            .bind(s.code, q.id, me.group_no, songSlot(me.slot))
-            .first<{ clip_id: string }>();
-          out.clip = { available: !!a && me.slot !== "C", key: a && me.slot !== "C" ? a.clip_id : null };
-          if (phase === "reveal" && a) out.song = await songInfo(env, a.clip_id);
+            .bind(s.code, q.id, me.group_no, mySlot ?? revealSlot(q, me.slot))
+            .first<{ clip_id: string; answer: string | null }>();
+          out.clip = { plays: !!mySlot, available: !!a && !!mySlot, key: a && mySlot ? a.clip_id : null };
+          if (phase === "reveal" && a) out.song = { ...(await songInfo(env, a.clip_id)), answer: a.answer };
         }
         if (phase === "reveal") {
           out.groupPoints = rows.reduce((sum, r) => sum + (r.points ?? 0), 0);
@@ -247,7 +266,7 @@ export async function submitAnswer(env: Env, code: string, player: PlayerRow, bo
   if (!view.canAnswer) throw new HttpError(403, "not_your_turn");
 
   const value = validateValue(q, body.value);
-  const slot = q.type === "song" ? songSlot(g.slot) : "*";
+  const slot = q.type === "song" && !q.plays ? songSlot(g.slot) : "*";
   await env.DB.prepare(
     `INSERT INTO answers (session, question_id, round, group_no, slot, value_json, by_player, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -282,6 +301,8 @@ function validateValue(q: Question, v: unknown): Record<string, unknown> {
       return { text: text(o.text, 300) };
     case "song":
       return { artist: text(o.artist ?? "", 120), title: text(o.title ?? "", 120) };
+    case "songtext":
+      return { text: text(o.text ?? "", 300) };
     default:
       throw new HttpError(400, "no_answers_for_this_type");
   }
@@ -308,20 +329,26 @@ export async function autoScore(env: Env, code: string, q: Question) {
     const diffs = scorable.map((r) => ({ r, d: Math.abs(JSON.parse(r.value_json!).number - (q.answer!.correct as number)) }));
     const best = Math.min(...diffs.map((x) => x.d));
     for (const { r, d } of diffs) stmts.push(set(r, d === best ? q.points : 0));
-  } else if (q.type === "song") {
+  } else if (isSongType(q.type)) {
     const { results: assigned } = await env.DB.prepare(
-      `SELECT a.group_no, a.slot, c.title, c.artist FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
+      `SELECT a.group_no, a.slot, a.answer, c.title, c.artist FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
         WHERE a.session = ? AND a.question_id = ?`,
     )
       .bind(code, q.id)
-      .all<{ group_no: number; slot: string; title: string; artist: string }>();
+      .all<{ group_no: number; slot: string; answer: string | null; title: string; artist: string }>();
     for (const r of scorable) {
-      const song = assigned.find((a) => a.group_no === r.group_no && a.slot === r.slot);
+      const song = assigned.find((a) => a.group_no === r.group_no && a.slot === (q.plays ? "P" : r.slot));
       if (!song) continue;
       const v = JSON.parse(r.value_json!);
-      const artists = song.artist.split(/,\s*|\s+&\s+/);
-      const pts = (isMatch(v.artist, song.artist, artists) ? q.points / 2 : 0) + (isMatch(v.title, song.title) ? q.points / 2 : 0);
-      stmts.push(set(r, pts));
+      if (q.type === "song") {
+        const artists = song.artist.split(/,\s*|\s+&\s+/);
+        const pts = (isMatch(v.artist, song.artist, artists) ? q.points / 2 : 0) + (isMatch(v.title, song.title) ? q.points / 2 : 0);
+        stmts.push(set(r, pts));
+      } else if (song.answer) {
+        // "Las Vegas / Vegas": any of the slash-separated answers counts, with typo tolerance
+        const alts = song.answer.split(/\s*[\/;|]\s*/).filter(Boolean);
+        stmts.push(set(r, isMatch(v.text, alts[0], alts) ? q.points : 0));
+      } // no expected answer → the master scores it by hand
     }
   }
   if (stmts.length) await env.DB.batch(stmts);
@@ -527,9 +554,9 @@ export async function screenView(env: Env, code: string) {
         .bind(s.code, q.id)
         .all<{ group_no: number }>();
       out.answered = { groups: results.length, of: new Set(groups.map((g) => g.group_no)).size };
-      if (phase === "reveal" && q.type === "song") {
+      if (phase === "reveal" && isSongType(q.type)) {
         const { results: songs } = await env.DB.prepare(
-          `SELECT DISTINCT c.title, c.artist, c.cover_url AS coverUrl FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
+          `SELECT DISTINCT c.title, c.artist, c.cover_url AS coverUrl, a.answer FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
             WHERE a.session = ? AND a.question_id = ?`,
         )
           .bind(s.code, q.id)

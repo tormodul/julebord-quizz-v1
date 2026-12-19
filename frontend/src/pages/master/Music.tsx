@@ -18,7 +18,7 @@ export default function Music({ ctx }: { ctx: MasterCtx }) {
   const load = useCallback(async () => {
     const [c, q] = await Promise.all([ctx.call<{ clips: Clip[] }>("GET", "/master/clips"), ctx.call<{ questions: Question[] }>("GET", "/master/questions")]);
     if (c) setClips(c.clips);
-    if (q) setQuestions(q.questions.filter((x) => x.category === "music" && x.type === "song" && x.active));
+    if (q) setQuestions(q.questions.filter((x) => x.category === "music" && (x.type === "song" || x.type === "songtext") && x.active));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     load();
@@ -38,20 +38,26 @@ export default function Music({ ctx }: { ctx: MasterCtx }) {
   // ---- the grid
   const inMusicRound = d.session.round === MUSIC_ROUND && d.session.status !== "lobby";
   const groupCount = inMusicRound ? d.groups.length : Math.max(1, Math.floor(d.players.length / 2));
-  const cols = Array.from({ length: groupCount }, (_, i) => i + 1).flatMap((g) => (["A", "B"] as const).map((slot) => ({ g, slot })));
+  type Slot = "A" | "B" | "P";
+  const groupsNos = Array.from({ length: groupCount }, (_, i) => i + 1);
+  // "pass" questions: one song per group (slot P); "each": one per phone (A, B)
+  const colsFor = (q: Question) =>
+    q.answerSlot === "each" ? groupsNos.flatMap((g) => (["A", "B"] as const).map((slot) => ({ g, slot: slot as Slot }))) : groupsNos.map((g) => ({ g, slot: "P" as Slot }));
   const cell = (qid: string, g: number, slot: string) => d.assignments.find((a) => a.questionId === qid && a.groupNo === g && a.slot === slot);
-  const assign = (questionId: string, groupNo: number, slot: "A" | "B", clipId: string | null) =>
-    ctx.call("PUT", `/master/s/${code}/assignments`, { questionId, groupNo, slot, clipId });
+  const assign = (questionId: string, groupNo: number, slot: Slot, clipId: string | null, answer?: string) =>
+    ctx.call("PUT", `/master/s/${code}/assignments`, { questionId, groupNo, slot, clipId, ...(answer !== undefined ? { answer } : {}) });
 
-  function warnings(qi: number, g: number, slot: "A" | "B"): string[] {
+  // the clips a group has heard (any phone) in earlier questions
+  const heardBefore = (qi: number, g: number) => new Set(questions.slice(0, qi).flatMap((pq) => d.assignments.filter((a) => a.questionId === pq.id && a.groupNo === g).map((a) => a.clipId)));
+  function warnings(qi: number, g: number, slot: Slot): string[] {
     const q = questions[qi];
     const a = cell(q.id, g, slot);
     if (!a) return ["tom"];
     const w: string[] = [];
-    const sameRow = cols.filter((c) => !(c.g === g && c.slot === slot)).some((c) => cell(q.id, c.g, c.slot)?.clipId === a.clipId);
+    const sameRow = colsFor(q).filter((c) => !(c.g === g && c.slot === slot)).some((c) => cell(q.id, c.g, c.slot)?.clipId === a.clipId);
     if (sameRow) w.push("dobbel");
-    const heard = questions.slice(0, qi).some((pq) => cell(pq.id, g, slot)?.clipId === a.clipId);
-    if (heard) w.push("hørt før");
+    if (heardBefore(qi, g).has(a.clipId)) w.push("hørt før");
+    if (q.type === "songtext" && !a.answer) w.push("mangler fasit");
     return w;
   }
 
@@ -64,13 +70,13 @@ export default function Music({ ctx }: { ctx: MasterCtx }) {
     const pickOrder = [...fresh, ...pool];
     let k = 0;
     for (const q of questions)
-      for (const c of cols) {
+      for (const c of colsFor(q)) {
         if (cell(q.id, c.g, c.slot)) continue;
         await assign(q.id, c.g, c.slot, pickOrder[k++ % pickOrder.length].id);
       }
   }
 
-  const empties = questions.reduce((n, q) => n + cols.filter((c) => !cell(q.id, c.g, c.slot)).length, 0);
+  const empties = questions.reduce((n, q) => n + colsFor(q).filter((c) => !cell(q.id, c.g, c.slot)).length, 0);
 
   return (
     <section className="space-y-6">
@@ -102,7 +108,7 @@ export default function Music({ ctx }: { ctx: MasterCtx }) {
           {inMusicRound
             ? `Musikkrunden er i gang: ${groupCount} grupper.`
             : `Forhåndsutfylling for ${groupCount} grupper (${d.players.length} spillere ÷ 2). Gruppenumrene er de samme når runden starter, uansett hvem som havner hvor.`}{" "}
-          A og B i samme gruppe bør få ulike låter.
+          «Én spiller, den andre svarer»-spørsmål har én låt per gruppe; «hver mobil»-spørsmål én per mobil. Låt → kategori: skriv fasit for låta (flere svar med /, f.eks. «Las Vegas / Vegas»).
         </p>
         {!questions.length && <p className="text-tartan">Ingen aktive låtspørsmål. Lag et under ❓ Spørsmål (kategori Musikk, type Låt).</p>}
         {questions.length > 0 && (
@@ -115,18 +121,20 @@ export default function Music({ ctx }: { ctx: MasterCtx }) {
         {questions.map((q, qi) => (
           <div key={q.id} className="card space-y-2 p-3">
             <p className="font-semibold">
-              {qi + 1}. {q.shared.text}
+              {qi + 1}. {q.shared.text}{" "}
+              <span className="text-xs font-normal text-fur">{q.type === "songtext" ? "· låt → kategori" : q.answerSlot === "each" ? "· hver mobil sin låt" : "· én spiller, én svarer"}</span>
             </p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 [&>*]:min-w-0">
-              {cols.map(({ g, slot }) => {
+              {colsFor(q).map(({ g, slot }) => {
                 const a = cell(q.id, g, slot);
                 const w = warnings(qi, g, slot);
                 return (
-                  <label key={`${g}${slot}`} className={`flex min-w-0 items-center gap-2 rounded-lg p-2 ${w.length ? "bg-tartan/25" : "bg-white/5"}`}>
+                  <div key={`${g}${slot}`} className={`space-y-2 rounded-lg p-2 ${w.length ? "bg-tartan/25" : "bg-white/5"}`}>
+                  <label className="flex min-w-0 items-center gap-2">
                     <span className="w-12 shrink-0 font-bold text-gold">
-                      G{g} {slot}
+                      G{g} {slot === "P" ? "" : slot}
                     </span>
-                    <select className="w-0 min-w-0 flex-1 rounded bg-night px-2 py-2 text-sm" value={a?.clipId ?? ""} onChange={(e) => assign(q.id, g, slot, e.target.value || null)}>
+                    <select className="w-0 min-w-0 flex-1 rounded bg-night px-2 py-2 text-sm" value={a?.clipId ?? ""} onChange={(e) => assign(q.id, g, slot, e.target.value || null, q.type === "songtext" ? "" : undefined)}>
                       <option value="">— velg låt —</option>
                       {clips.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -136,6 +144,16 @@ export default function Music({ ctx }: { ctx: MasterCtx }) {
                     </select>
                     {w.length > 0 && <span className="shrink-0 text-xs">⚠️ {w.join(", ")}</span>}
                   </label>
+                  {q.type === "songtext" && a && (
+                    <input
+                      key={`${a.clipId}-${a.answer}`}
+                      className="w-full rounded bg-night px-2 py-2 text-sm"
+                      placeholder="Fasit for denne låta, f.eks. Las Vegas"
+                      defaultValue={a.answer ?? ""}
+                      onBlur={(e) => e.target.value !== (a.answer ?? "") && assign(q.id, g, slot, a.clipId, e.target.value)}
+                    />
+                  )}
+                  </div>
                 );
               })}
             </div>

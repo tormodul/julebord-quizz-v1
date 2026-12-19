@@ -1,7 +1,7 @@
 // Song library (Spotify previews), manual assignment per phone, and the hidden audio proxy
 // (design.md §6.1 + §14) [Q-4, Q-4a, Q-4b, Q-4e, Q-6]
 import type { PlayerRow } from "./auth";
-import { effectivePhase, roundQuestions } from "./flow";
+import { clipSlotFor, effectivePhase, roundQuestions } from "./flow";
 import { bumpVersion, mustSession } from "./sessions";
 import { fetchTrack, parseTrackId } from "./spotify";
 import { HttpError, newId } from "./util";
@@ -74,7 +74,7 @@ export async function setAssignment(env: Env, code: string, body: Record<string,
   const s = await mustSession(env, code);
   const questionId = String(body.questionId ?? "");
   const groupNo = Number(body.groupNo);
-  const slot = body.slot === "B" ? "B" : body.slot === "A" ? "A" : null;
+  const slot = body.slot === "A" || body.slot === "B" || body.slot === "P" ? body.slot : null; // P = the group's song ("pass")
   if (!questionId || !Number.isInteger(groupNo) || !slot) throw new HttpError(400, "bad_assignment");
   if (body.clipId === null || body.clipId === "") {
     await env.DB.prepare("DELETE FROM clip_assignments WHERE session = ? AND question_id = ? AND group_no = ? AND slot = ?")
@@ -90,6 +90,12 @@ export async function setAssignment(env: Env, code: string, body: Record<string,
       .bind(s.code, questionId, s.round, groupNo, slot, String(body.clipId))
       .run();
   }
+  if ("answer" in body && body.clipId !== null && body.clipId !== "") {
+    const answer = typeof body.answer === "string" && body.answer.trim() ? body.answer.trim().slice(0, 200) : null;
+    await env.DB.prepare("UPDATE clip_assignments SET answer = ? WHERE session = ? AND question_id = ? AND group_no = ? AND slot = ?")
+      .bind(answer, s.code, questionId, groupNo, slot)
+      .run();
+  }
   await bumpVersion(env, s.code);
   return { ok: true };
 }
@@ -97,7 +103,7 @@ export async function setAssignment(env: Env, code: string, body: Record<string,
 /** All assignments of a session, with song info: master only. */
 export async function sessionAssignments(env: Env, code: string) {
   const { results } = await env.DB.prepare(
-    `SELECT a.question_id AS questionId, a.round, a.group_no AS groupNo, a.slot, a.clip_id AS clipId, c.title, c.artist
+    `SELECT a.question_id AS questionId, a.round, a.group_no AS groupNo, a.slot, a.clip_id AS clipId, a.answer, c.title, c.artist
        FROM clip_assignments a JOIN clips c ON c.id = a.clip_id WHERE a.session = ?`,
   )
     .bind(code)
@@ -129,13 +135,14 @@ export async function playerClip(env: Env, code: string, player: PlayerRow): Pro
   const phase = effectivePhase(s as never);
   if (phase !== "open" && phase !== "locked") throw new HttpError(404, "no_clip_now");
   const q = (await roundQuestions(env, s.code, s.round))[s.q_index];
-  if (!q || q.type !== "song") throw new HttpError(404, "no_clip_now");
+  if (!q) throw new HttpError(404, "no_clip_now");
   const g = await env.DB.prepare("SELECT group_no, slot FROM groups WHERE session = ? AND round = ? AND player_id = ?")
     .bind(s.code, s.round, player.id)
     .first<{ group_no: number; slot: string }>();
-  if (!g || g.slot === "C") throw new HttpError(404, "no_clip_for_you");
+  const mySlot = g ? clipSlotFor(q, g.slot as never) : null;
+  if (!g || !mySlot) throw new HttpError(404, "no_clip_for_you");
   const a = await env.DB.prepare("SELECT clip_id FROM clip_assignments WHERE session = ? AND question_id = ? AND group_no = ? AND slot = ?")
-    .bind(s.code, q.id, g.group_no, g.slot === "B" ? "B" : "A")
+    .bind(s.code, q.id, g.group_no, mySlot)
     .first<{ clip_id: string }>();
   if (!a) throw new HttpError(404, "no_clip_for_you");
   return streamPreview(env, a.clip_id);

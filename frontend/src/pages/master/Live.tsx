@@ -213,7 +213,7 @@ function QuestionCard({ q }: { q: Question }) {
       )}
       {q.answer?.note && <p className="text-sm text-fur">📝 {q.answer.note}</p>}
       <p className="text-xs text-snow/40">
-        {q.points} p · svarer: {q.answerSlot === "any" ? "A eller B" : q.answerSlot === "each" ? "hver mobil" : q.answerSlot}
+        {q.points} p · {q.plays ? `${q.plays} spiller, ` : ""}svarer: {q.answerSlot === "any" ? "A eller B" : q.answerSlot === "each" ? "hver mobil" : q.answerSlot}
         {q.timeLimitS ? ` · ${q.timeLimitS}s` : ""}
       </p>
     </div>
@@ -226,7 +226,8 @@ const show = (v: MasterAnswer["value"]) =>
 /** Per group (per phone for songs): the answer + ✓/½/✗/custom [SC-3]. */
 function AnswerList({ ctx, q }: { ctx: MasterCtx; q: Question }) {
   const { data: d, code } = ctx;
-  const slots = q.type === "song" ? ["A", "B"] : ["*"];
+  const songish = q.type === "song" || q.type === "songtext";
+  const slots = q.type === "song" && !q.plays ? ["A", "B"] : ["*"];
   const score = (groupNo: number, slot: string, points: number | null) =>
     ctx.call("PUT", `/master/s/${code}/score`, { questionId: q.id, groupNo, slot, points });
   return (
@@ -243,9 +244,14 @@ function AnswerList({ ctx, q }: { ctx: MasterCtx; q: Question }) {
                   {slot !== "*" ? ` · mobil ${slot}` : ""} · {who}
                 </p>
                 <p className="font-display text-lg font-bold">{show(a?.value ?? null)}</p>
-                {q.type === "song" && (() => {
-                  const song = d.assignments.find((x) => x.questionId === q.id && x.groupNo === g.no && x.slot === slot);
-                  return <p className="truncate text-xs text-gold">🎵 {song ? `${song.artist} – ${song.title}` : "⚠️ ingen låt valgt (🎵 Musikk-fanen)"}</p>;
+                {songish && (() => {
+                  const song = d.assignments.find((x) => x.questionId === q.id && x.groupNo === g.no && x.slot === (q.plays ? "P" : slot));
+                  return (
+                    <p className="truncate text-xs text-gold">
+                      🎵 {song ? `${song.artist} – ${song.title}` : "⚠️ ingen låt valgt (🎵 Musikk-fanen)"}
+                      {q.type === "songtext" && song && <b> → {song.answer ?? "⚠️ ingen fasit"}</b>}
+                    </p>
+                  );
                 })()}
               </div>
               <span className={`min-w-12 rounded-lg px-2 py-1 text-center font-bold tabular-nums ${a?.points ? "bg-ok text-night" : a?.points === 0 ? "bg-tartan" : "bg-white/10"}`}>
