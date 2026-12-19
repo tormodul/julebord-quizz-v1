@@ -13,7 +13,7 @@ export const TYPES_BY_CATEGORY: Record<Category, QuestionType[]> = {
 
 /** Who submits: one slot, either, each phone its own answer (music), or "pass": one phone plays
  *  the song and the other answers, alternating A/B through the round [SP-3, Q-4]. */
-export type AnswerSlot = "A" | "B" | "any" | "each" | "pass";
+export type AnswerSlot = "A" | "B" | "any" | "each" | "pass" | "solo"; // solo: every player answers alone, points to that player only
 export const isSongType = (t: QuestionType) => t === "song" || t === "songtext";
 
 export type Slot = "A" | "B" | "C" | "AB";

@@ -72,6 +72,7 @@ export async function leaderboard(env: Env, code: string): Promise<BoardRow[]> {
        SELECT g.player_id, a.points AS pts FROM groups g
          JOIN answers a ON a.session = g.session AND a.round = g.round AND a.group_no = g.group_no
         WHERE g.session = ?1 AND a.points IS NOT NULL
+          AND (a.slot IN ('*', 'A', 'B') OR a.slot = g.player_id) -- solo/vote rows: only that player
        UNION ALL
        SELECT player_id, points FROM adjustments WHERE session = ?1 AND player_id IS NOT NULL
        UNION ALL
@@ -97,6 +98,9 @@ export async function leaderboard(env: Env, code: string): Promise<BoardRow[]> {
 // ---------------------------------------------------------------- the question views (the ONLY path to non-master data)
 
 export type ViewSlot = Slot | "screen";
+
+/** Every player answers on their own phone (also C): vote questions and solo questions. */
+export const perPlayer = (q: Question) => !!q.answer?.vote || q.answerSlot === "solo";
 
 /** What a phone in `slot` (or the presenter screen) may see of a question [SP-1..SP-3, QM-2, D-6]. */
 export function publicQuestionView(q: Question, slot: ViewSlot | null, phase: Phase, index: number, count: number) {
@@ -136,7 +140,7 @@ export function publicQuestionView(q: Question, slot: ViewSlot | null, phase: Ph
     part: slot === "C" || slot === "screen" ? null : part,
     options: showOptions ? q.options : null,
     // vote questions: every phone (also C) writes its own answer
-    canAnswer: q.answer?.vote ? slot !== null && slot !== "screen" : answers && slot !== "C" && slot !== "screen",
+    canAnswer: perPlayer(q) ? slot !== null && slot !== "screen" : answers && slot !== "C" && slot !== "screen",
     answerSlot: q.answerSlot,
     plays: q.plays ?? null,
     vote: !!q.answer?.vote,
@@ -194,7 +198,7 @@ export async function playerView(env: Env, code: string, player: PlayerRow) {
       out.question = publicQuestionView(q, me?.slot ?? null, phase, s.q_index, qs.length);
       if (me) {
         const rows = await groupAnswers(env, s.code, q.id, me.group_no);
-        const visible = q.answer?.vote
+        const visible = perPlayer(q)
           ? rows.filter((r) => r.slot === player.id)
           : q.type === "song" && !q.plays
             ? rows.filter((r) => r.slot === songSlot(me.slot))
@@ -223,7 +227,7 @@ export async function playerView(env: Env, code: string, player: PlayerRow) {
           if (phase === "reveal" && a) out.song = { ...(await songInfo(env, a.clip_id)), answer: a.answer };
         }
         if (phase === "reveal") {
-          out.groupPoints = rows.reduce((sum, r) => sum + (r.points ?? 0), 0);
+          out.groupPoints = (q.answerSlot === "solo" ? visible : rows).reduce((sum, r) => sum + (r.points ?? 0), 0);
           if (q.answer?.vote) {
             const all = await voteBoard(env, s.code, q.id);
             const mine = await env.DB.prepare("SELECT target FROM votes WHERE session = ? AND question_id = ? AND player_id = ?")
@@ -292,7 +296,7 @@ export async function submitAnswer(env: Env, code: string, player: PlayerRow, bo
 
   const value = validateValue(q, body.value);
   // vote questions: one answer per player (slot = player id); songs "each": per phone; else per group
-  const slot = q.answer?.vote ? player.id : q.type === "song" && !q.plays ? songSlot(g.slot) : "*";
+  const slot = perPlayer(q) ? player.id : q.type === "song" && !q.plays ? songSlot(g.slot) : "*";
   await env.DB.prepare(
     `INSERT INTO answers (session, question_id, round, group_no, slot, value_json, by_player, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -355,6 +359,10 @@ export async function autoScore(env: Env, code: string, q: Question) {
     const diffs = scorable.map((r) => ({ r, d: Math.abs(JSON.parse(r.value_json!).number - (q.answer!.correct as number)) }));
     const best = Math.min(...diffs.map((x) => x.d));
     for (const { r, d } of diffs) stmts.push(set(r, d === best ? q.points : 0));
+  } else if (q.type === "text" && q.answerSlot === "solo" && typeof q.answer?.correct === "string" && q.answer.correct.trim()) {
+    // solo text with a fasit: typo-tolerant, any alias or "/"-alternative counts; empty fasit → scored by hand
+    const alts = [...q.answer.correct.split(/\s*[\/;|]\s*/), ...(q.answer.aliases ?? [])].filter(Boolean);
+    for (const r of scorable) stmts.push(set(r, isMatch(JSON.parse(r.value_json!).text, alts[0], alts) ? q.points : 0));
   } else if (isSongType(q.type)) {
     const { results: assigned } = await env.DB.prepare(
       `SELECT a.group_no, a.slot, COALESCE(a.answer, c.answer) AS answer, c.title, c.artist FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
@@ -627,21 +635,14 @@ export async function screenView(env: Env, code: string) {
     const q = qs[s.q_index];
     if (q) {
       out.question = publicQuestionView(q, "screen", phase, s.q_index, qs.length);
+      const solo = q.answerSlot === "solo";
       const { results } = await env.DB.prepare(
-        "SELECT DISTINCT group_no FROM answers WHERE session = ? AND question_id = ? AND value_json IS NOT NULL",
+        `SELECT DISTINCT ${solo ? "slot" : "group_no"} FROM answers WHERE session = ? AND question_id = ? AND value_json IS NOT NULL`,
       )
         .bind(s.code, q.id)
-        .all<{ group_no: number }>();
-      out.answered = { groups: results.length, of: new Set(groups.map((g) => g.group_no)).size };
-      if (phase === "reveal" && isSongType(q.type)) {
-        const { results: songs } = await env.DB.prepare(
-          `SELECT DISTINCT c.title, c.artist, c.cover_url AS coverUrl, COALESCE(a.answer, c.answer) AS answer FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
-            WHERE a.session = ? AND a.question_id = ?`,
-        )
-          .bind(s.code, q.id)
-          .all();
-        out.songs = songs;
-      }
+        .all();
+      out.answered = { groups: results.length, of: solo ? groups.length : new Set(groups.map((g) => g.group_no)).size, players: solo };
+      // songs: no song list on the big screen — each phone shows its own song + fasit at the reveal
       if (phase === "reveal" && q.answer?.vote) out.votes = await voteBoard(env, s.code, q.id);
     }
   }
@@ -654,7 +655,13 @@ export async function setScore(env: Env, code: string, body: Record<string, unkn
   const s = await mustSession(env, code);
   const qid = String(body.questionId ?? "");
   const groupNo = Number(body.groupNo);
-  const slot = body.slot === "A" || body.slot === "B" ? body.slot : "*";
+  let slot = body.slot === "A" || body.slot === "B" ? body.slot : "*";
+  if (typeof body.slot === "string" && body.slot.length > 2) {
+    // solo/vote row: the slot is a player id in this quiz
+    const p = await env.DB.prepare("SELECT id FROM players WHERE session = ? AND id = ?").bind(s.code, body.slot).first<{ id: string }>();
+    if (!p) throw new HttpError(400, "bad_slot");
+    slot = p.id;
+  }
   const points = body.points === null ? null : Number(body.points);
   if (!qid || !Number.isInteger(groupNo)) throw new HttpError(400, "bad_score");
   if (points !== null && !(points >= -100 && points <= 100)) throw new HttpError(400, "bad_points");

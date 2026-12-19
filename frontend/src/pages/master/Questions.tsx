@@ -25,7 +25,7 @@ type Draft = {
   partA: string;
   partB: string;
   optionsHolder: "A" | "B" | "both" | "none";
-  answerSlot: "A" | "B" | "any";
+  answerSlot: "A" | "B" | "any" | "solo";
   songMode: "pass" | "each";
   options: string[];
   correctIndex: number;
@@ -317,6 +317,7 @@ function Editor({ draft, onCancel, onSave }: { draft: Draft; onCancel: () => voi
             <Label>Hvem sender svaret?</Label>
             <select className={field} value={d.answerSlot} onChange={(e) => set("answerSlot", e.target.value as Draft["answerSlot"])}>
               <option value="any">A eller B</option>
+              <option value="solo">Alle, hver for seg (ingen lag)</option>
               <option value="A">Bare A</option>
               <option value="B">Bare B</option>
             </select>

@@ -207,6 +207,7 @@ async function flow() {
   const qPass = await mk({ category: "music", type: "song", shared: { text: "sim: Én spiller, én svarer" }, sort: 100002 });
   const qCat = await mk({ category: "music", type: "songtext", shared: { text: "sim: Hvilket sted handler låta om?" }, clipS: 10, sort: 100003 });
   const qVote = await mk({ category: "music", type: "text", shared: { text: "sim: Hvem vinner OL?" }, answer: { vote: true }, sort: 100004 });
+  const qSolo = await mk({ category: "music", type: "text", answerSlot: "solo", shared: { text: "sim: LIVE – hvilken låt?" }, answer: { correct: "Stille natt / Silent night" }, sort: 100005 });
   const qChallenge = await mk({ category: "challenge", type: "challenge", shared: { text: "sim: Bygg et tårn" }, sort: 100001 });
 
   const code = (await M("POST", "/master/sessions")).data.code;
@@ -444,7 +445,7 @@ async function flow() {
   check("songtext: typo-tolerant match on any alternative → points", (await mv()).answers.find((a) => a.groupNo === gA)?.points === 1);
   check("songtext: expected answer shown at reveal", (await me(answerer2)).data.song?.answer === "Nordpolen / North Pole");
   const scrCat = (await call("GET", `/s/${code}/screen`)).data;
-  check("screen shows song + answer at reveal", scrCat.songs?.some((x) => x.answer === "Nordpolen / North Pole"));
+  check("screen does NOT list the songs at reveal", !scrCat.songs && !JSON.stringify(scrCat).includes("Nordpolen"));
 
   section("Voting on answers (OL question)");
   await openQuestion(qVote.id);
@@ -472,6 +473,25 @@ async function flow() {
   check("master sees votes per answer", (await mv()).votes?.find((v) => v.key === sprint.key)?.votes === 2);
   const scrV = (await call("GET", `/s/${code}/screen`)).data;
   check("screen shows answers + votes, no names", scrV.votes?.some((v) => v.text === "Sprint-helten" && v.votes === 2) && !JSON.stringify(scrV.votes).includes(pA.name));
+
+  section("Solo question (live music): everyone alone, no team");
+  await openQuestion(qSolo.id);
+  if (pCv) check("solo: phone C can answer", (await me(pCv)).data.question.canAnswer === true);
+  check("solo: A and B both can answer", (await me(pA)).data.question.canAnswer && (await me(pB)).data.question.canAnswer);
+  await answer(pA, qSolo.id, { text: "stile natt" });
+  await answer(pB, qSolo.id, { text: "Jingle bells" });
+  check("solo: a phone only sees its own answer", (await me(pB)).data.answer?.value?.text === "Jingle bells");
+  check("screen counts players for solo", (await call("GET", `/s/${code}/screen`)).data.answered?.players === true);
+  const preSolo = Object.fromEntries((await mv()).leaderboard.map((b) => [b.name, b.points]));
+  await toPhase("reveal");
+  const postSolo = Object.fromEntries((await mv()).leaderboard.map((b) => [b.name, b.points]));
+  check("solo: right answer (typo) → points to that player only", postSolo[pA.name] === preSolo[pA.name] + 1 && postSolo[pB.name] === preSolo[pB.name], `${preSolo[pA.name]}→${postSolo[pA.name]}, ${preSolo[pB.name]}→${postSolo[pB.name]}`);
+  check("solo: nobody else got points", Object.keys(postSolo).filter((n) => postSolo[n] !== preSolo[n]).length === 1);
+  check("solo: phone shows own points", (await me(pA)).data.groupPoints === 1 && (await me(pB)).data.groupPoints === 0);
+  await M("PUT", `/master/s/${code}/score`, { questionId: qSolo.id, groupNo: gA, slot: pB.playerId, points: 0.5 });
+  const manSolo = Object.fromEntries((await mv()).leaderboard.map((b) => [b.name, b.points]));
+  check("solo: master scores one person by hand", manSolo[pB.name] === preSolo[pB.name] + 0.5 && manSolo[pA.name] === postSolo[pA.name]);
+  check("score with an unknown player slot → 400", (await M("PUT", `/master/s/${code}/score`, { questionId: qSolo.id, groupNo: gA, slot: "nobody-here", points: 1 })).status === 400);
 
   section("Round 3 · challenge, timer, bonus, podium [Q-7, Q-8, SC-6, SC-7]");
   await toPhase("leaderboard");

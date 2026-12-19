@@ -87,7 +87,8 @@ export function validateQuestion(input: Record<string, unknown>, id: string): Qu
 
   const songish = type === "song" || type === "songtext";
   const answerSlot = (input.answerSlot ?? (songish ? "pass" : "any")) as AnswerSlot;
-  if (!["A", "B", "any", "each", "pass"].includes(answerSlot)) bad("answerSlot must be A, B, any, each or pass");
+  if (!["A", "B", "any", "each", "pass", "solo"].includes(answerSlot)) bad("answerSlot must be A, B, any, each, pass or solo");
+  if (answerSlot === "solo" && (songish || type === "challenge")) bad("answerSlot solo is for choice, number and text questions");
   if (type === "song" && answerSlot !== "each" && answerSlot !== "pass") bad("song questions use answerSlot each or pass");
   if (type === "songtext" && answerSlot !== "pass") bad("songtext questions use answerSlot pass");
   if (!songish && (answerSlot === "each" || answerSlot === "pass")) bad("answerSlot each/pass is only for song questions");
@@ -116,7 +117,8 @@ export function validateQuestion(input: Record<string, unknown>, id: string): Qu
       bad("choice answer.correct must be the index of the right option");
   }
   if (type === "number" && typeof answer?.correct !== "number") bad("number answer.correct must be a number");
-  if (type === "text" && !answer?.vote && typeof answer?.correct !== "string") bad("text answer.correct must be text (or answer.vote = true)");
+  if (type === "text" && !answer?.vote && answerSlot !== "solo" && typeof answer?.correct !== "string")
+    bad("text answer.correct must be text (or answer.vote = true)");
 
   const points = input.points === undefined ? 1 : Number(input.points);
   if (!(points > 0 && points <= 100)) bad("points must be between 0 and 100");

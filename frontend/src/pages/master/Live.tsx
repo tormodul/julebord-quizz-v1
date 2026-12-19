@@ -205,7 +205,7 @@ function QuestionCard({ q }: { q: Question }) {
           ))}
         </ol>
       )}
-      {(q.type === "text" || q.type === "number") && (
+      {(q.type === "text" || q.type === "number") && correct !== undefined && correct !== null && correct !== "" && (
         <p className="rounded-lg bg-ok/20 px-3 py-2">
           Fasit: <b>{String(correct)}</b>
           {q.answer?.aliases?.length ? <span className="text-fur"> (også: {q.answer.aliases.join(", ")})</span> : null}
@@ -213,7 +213,7 @@ function QuestionCard({ q }: { q: Question }) {
       )}
       {q.answer?.note && <p className="text-sm text-fur">📝 {q.answer.note}</p>}
       <p className="text-xs text-snow/40">
-        {q.points} p · {q.plays ? `${q.plays} spiller, ` : ""}svarer: {q.answerSlot === "any" ? "A eller B" : q.answerSlot === "each" ? "hver mobil" : q.answerSlot}
+        {q.points} p · {q.plays ? `${q.plays} spiller, ` : ""}svarer: {q.answerSlot === "any" ? "A eller B" : q.answerSlot === "each" ? "hver mobil" : q.answerSlot === "solo" ? "alle, hver for seg (ingen lag)" : q.answerSlot}
         {q.timeLimitS ? ` · ${q.timeLimitS}s` : ""}
       </p>
     </div>
@@ -227,21 +227,22 @@ const show = (v: MasterAnswer["value"]) =>
 function AnswerList({ ctx, q }: { ctx: MasterCtx; q: Question }) {
   const { data: d, code } = ctx;
   const songish = q.type === "song" || q.type === "songtext";
-  const slots = q.type === "song" && !q.plays ? ["A", "B"] : ["*"];
+  const solo = q.answerSlot === "solo";
   const score = (groupNo: number, slot: string, points: number | null) =>
     ctx.call("PUT", `/master/s/${code}/score`, { questionId: q.id, groupNo, slot, points });
   return (
     <div className="space-y-2">
       {d.groups.map((g) =>
-        slots.map((slot) => {
+        // solo: one row per player (slot = player id); songs "each": per phone; else per group
+        (solo ? g.members.map((m) => m.id) : q.type === "song" && !q.plays ? ["A", "B"] : ["*"]).map((slot) => {
           const a = d.answers.find((x) => x.groupNo === g.no && x.slot === slot);
-          const who = g.members.map((m) => m.name).join(" + ");
+          const who = solo ? `🙋 ${g.members.find((m) => m.id === slot)?.name ?? "?"}` : g.members.map((m) => m.name).join(" + ");
           return (
             <div key={`${g.no}${slot}`} className="card flex flex-wrap items-center gap-2 p-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-fur">
                   G{g.no}
-                  {slot !== "*" ? ` · mobil ${slot}` : ""} · {who}
+                  {slot === "A" || slot === "B" ? ` · mobil ${slot}` : ""} · {who}
                 </p>
                 <p className="font-display text-lg font-bold">{show(a?.value ?? null)}</p>
                 {d.votes && <p className="text-sm text-gold">🗳️ {d.votes.find((v) => v.groupNo === g.no)?.votes ?? 0} stemmer</p>}

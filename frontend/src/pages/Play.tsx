@@ -196,6 +196,7 @@ function Question({ data, id, serverNow, onSaved }: { data: PlayerView; id: Iden
       <div className="card p-5">
         {q.shared.image && <img src={q.shared.image} alt="" className="mb-3 w-full rounded-xl" />}
         <p className="font-display text-2xl font-bold leading-snug">{q.shared.text}</p>
+        {q.answerSlot === "solo" && <p className="mt-2 font-bold text-gold">🙋 Alene! Ingen lag – svar selv, ikke jukse 😉</p>}
       </div>
 
       {q.part && (

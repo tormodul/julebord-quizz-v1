@@ -16,8 +16,7 @@ type ScreenData = {
   groups?: string[][];
   leaderboard?: BoardEntry[];
   question?: QuestionView;
-  answered?: { groups: number; of: number };
-  songs?: { title: string; artist: string; coverUrl?: string; answer?: string | null }[];
+  answered?: { groups: number; of: number; players?: boolean };
   votes?: { groupNo: number; key: string; text: string; votes: number }[];
 };
 
@@ -72,7 +71,7 @@ function ScreenInner({ code }: { code: string }) {
             {s.phase === "groups" && <Groups groups={data.groups ?? []} />}
             {s.phase === "intro" && <Intro s={s} />}
             {(s.phase === "open" || s.phase === "locked" || s.phase === "reveal") && data.question && (
-              <QuestionStage q={data.question} s={s} answered={data.answered} songs={data.songs} votes={data.votes} left={secs(s.endsAt)} timer={secs(s.timerEndsAt)} />
+              <QuestionStage q={data.question} s={s} answered={data.answered} votes={data.votes} left={secs(s.endsAt)} timer={secs(s.timerEndsAt)} />
             )}
           </div>
         </>
@@ -224,15 +223,13 @@ function QuestionStage({
   q,
   s,
   answered,
-  songs,
   votes,
   left,
   timer,
 }: {
   q: QuestionView;
   s: SessionSummary;
-  answered?: { groups: number; of: number };
-  songs?: ScreenData["songs"];
+  answered?: { groups: number; of: number; players?: boolean };
   votes?: ScreenData["votes"];
   left: number | null;
   timer: number | null;
@@ -249,6 +246,11 @@ function QuestionStage({
           {q.split && !reveal && (
             <p className="mt-[2vh] text-fur" style={{ fontSize: fs(38) }}>
               🤫 A og B har hver sin del på mobilen. Snakk sammen!
+            </p>
+          )}
+          {q.answerSlot === "solo" && !reveal && (
+            <p className="mt-[2vh] font-bold text-gold" style={{ fontSize: fs(42) }}>
+              🙋 Alene! Ingen lag – alle svarer på sin egen mobil
             </p>
           )}
           {(q.type === "song" || q.type === "songtext") && !reveal && (
@@ -315,28 +317,6 @@ function QuestionStage({
           ))}
         </div>
       )}
-      {reveal && songs && songs.length > 0 && (
-        <div className="flex flex-wrap justify-center gap-[2vw]">
-          {songs.map((sg, i) => (
-            <div key={i} className="pop card flex items-center gap-[1vw] p-[1vw]" style={{ animationDelay: `${i * 0.15}s` }}>
-              {sg.coverUrl && <img src={sg.coverUrl} alt="" className="rounded-lg" style={{ width: fs(120), height: fs(120) }} />}
-              <div>
-                <p className="font-display font-black" style={{ fontSize: fs(40) }}>
-                  {sg.title}
-                </p>
-                <p className="text-fur" style={{ fontSize: fs(30) }}>
-                  {sg.artist}
-                </p>
-                {sg.answer && (
-                  <p className="font-bold text-gold" style={{ fontSize: fs(34) }}>
-                    → {sg.answer}
-                  </p>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
       {reveal && q.note && (
         <p className="text-fur" style={{ fontSize: fs(36) }}>
           {q.note}
@@ -346,7 +326,7 @@ function QuestionStage({
       <div className="mt-[1vh] font-display font-bold" style={{ fontSize: fs(44) }}>
         {s.phase === "open" && answered && answered.of > 0 && q.type !== "challenge" && (
           <span>
-            ✓ {answered.groups}/{answered.of} grupper har svart
+            ✓ {answered.groups}/{answered.of} {answered.players ? "har svart" : "grupper har svart"}
           </span>
         )}
         {s.phase === "locked" && <span>🔒 Svarene er låst</span>}
