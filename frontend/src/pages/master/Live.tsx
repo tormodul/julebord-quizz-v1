@@ -136,7 +136,7 @@ export default function Live({ ctx }: { ctx: MasterCtx }) {
           <p className="text-sm text-fur">
             Svart: {answeredGroups}/{d.groups.length} grupper
           </p>
-          <AnswerList ctx={ctx} q={d.question} />
+          {d.question.answer?.vote ? <VoteList ctx={ctx} q={d.question} /> : <AnswerList ctx={ctx} q={d.question} />}
         </>
       )}
       {(s.phase === "leaderboard" || s.phase === "podium") && <MiniBoard d={d} />}
@@ -319,6 +319,44 @@ function Chugs({ ctx }: { ctx: MasterCtx }) {
           })}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Vote question: every player's own answer, votes per answer and per team, 🏆 to the winning team. */
+function VoteList({ ctx, q }: { ctx: MasterCtx; q: Question }) {
+  const { data: d, code } = ctx;
+  const name = (slot: string) => d.players.find((p) => p.id === slot)?.name ?? "?";
+  const votesFor = (g: number, slot: string) => d.votes?.find((v) => v.key === `${g}:${slot}`)?.votes ?? 0;
+  return (
+    <div className="space-y-2">
+      {d.groups.map((g) => {
+        const rows = d.answers.filter((a) => a.groupNo === g.no);
+        const total = rows.reduce((s, a) => s + votesFor(g.no, a.slot), 0);
+        return (
+          <div key={g.no} className="card space-y-1 p-3">
+            <div className="flex items-center gap-2">
+              <p className="flex-1 font-bold text-gold">
+                G{g.no} · {g.members.map((m) => m.name).join(" + ")}
+              </p>
+              {d.votes && <span className="font-display text-lg font-black">🗳️ {total}</span>}
+              <button
+                className="btn btn-ghost min-h-10 px-3 py-1 text-base"
+                onClick={() => confirm(`Gi ${q.points} poeng til G${g.no} (alle på laget)?`) && ctx.call("POST", `/master/s/${code}/adjust`, { groupNo: g.no, points: q.points, note: "🏆 avstemning" })}
+              >
+                🏆 +{q.points}
+              </button>
+            </div>
+            {rows.length === 0 && <p className="text-sm text-fur">Ingen svar ennå</p>}
+            {rows.map((a) => (
+              <p key={a.slot} className="text-sm">
+                <b>{name(a.slot)}:</b> {a.value?.text ?? ""} {d.votes ? <span className="text-gold">· {votesFor(g.no, a.slot)} stemmer</span> : null}
+              </p>
+            ))}
+          </div>
+        );
+      })}
+      <p className="text-xs text-snow/40">Alle skriver sitt eget svar. Ved fasit stemmer alle på svar fra andre lag; gi 🏆 til laget med flest stemmer.</p>
     </div>
   );
 }

@@ -18,7 +18,7 @@ type ScreenData = {
   question?: QuestionView;
   answered?: { groups: number; of: number };
   songs?: { title: string; artist: string; coverUrl?: string; answer?: string | null }[];
-  votes?: { groupNo: number; text: string; votes: number }[];
+  votes?: { groupNo: number; key: string; text: string; votes: number }[];
 };
 
 const codeFromHash = () => new URLSearchParams(location.hash.split("?")[1] ?? "").get("code")?.toUpperCase() ?? null;
@@ -291,10 +291,20 @@ function QuestionStage({
       {reveal && votes && (
         <div className="w-full space-y-[1.2vh]">
           <p className="text-center font-bold text-gold" style={{ fontSize: fs(40) }}>
-            🗳️ Stem på mobilen! (ikke ditt eget)
+            🗳️ Stem på mobilen! (ikke på eget lag) · Laget med flest stemmer vinner
           </p>
+          <div className="flex flex-wrap justify-center gap-[1vw]">
+            {[...new Set(votes.map((v) => v.groupNo))]
+              .map((g) => ({ g, n: votes.filter((v) => v.groupNo === g).reduce((s, v) => s + v.votes, 0) }))
+              .sort((a, b) => b.n - a.n)
+              .map(({ g, n }, i) => (
+                <span key={g} className={`rounded-full px-[1.5vw] py-[0.5vh] font-display font-black ${i === 0 && n > 0 ? "bg-gold text-night" : "bg-white/10"}`} style={{ fontSize: fs(36) }}>
+                  Lag {g}: {n}
+                </span>
+              ))}
+          </div>
           {[...votes].sort((a, b) => b.votes - a.votes).map((v, i) => (
-            <div key={v.groupNo} className="pop card flex items-center gap-[2vw] px-[2vw] py-[1.5vh]" style={{ animationDelay: `${i * 0.1}s` }}>
+            <div key={v.key} className="pop card flex items-center gap-[2vw] px-[2vw] py-[1.5vh]" style={{ animationDelay: `${i * 0.1}s` }}>
               <p className="flex-1 font-display font-bold" style={{ fontSize: fs(42) }}>
                 {v.text}
               </p>

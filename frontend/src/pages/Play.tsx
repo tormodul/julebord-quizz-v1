@@ -229,7 +229,7 @@ function Question({ data, id, serverNow, onSaved }: { data: PlayerView; id: Iden
         </>
       )}
 
-      {slot === "C" && (q.type === "song" || q.type === "songtext" ? <p className="text-center text-xl">{t.slotCQuiet}</p> : !(timer && timer > 0) && <SlotCSong />)}
+      {slot === "C" && !q.canAnswer && (q.type === "song" || q.type === "songtext" ? <p className="text-center text-xl">{t.slotCQuiet}</p> : !(timer && timer > 0) && <SlotCSong />)}
 
       {s.phase === "locked" && <p className="text-center font-display text-xl font-bold">{t.locked}</p>}
     </section>
@@ -332,11 +332,11 @@ function AnswerInput({ q, data, id, open, onSaved }: { q: QuestionView; data: Pl
 // ---------------------------------------------------------------- voting on the other groups' answers
 function Vote({ data, id, onVoted }: { data: PlayerView; id: Identity; onVoted: () => void }) {
   const v = data.vote!;
-  const [mine, setMine] = useState<number | null>(v.mine);
-  const cast = async (groupNo: number) => {
-    setMine(groupNo);
+  const [mine, setMine] = useState<string | null>(v.mine);
+  const cast = async (key: string) => {
+    setMine(key);
     try {
-      await api("PUT", `/s/${id.code}/vote`, { token: id.token, body: { questionId: data.question!.id, groupNo } });
+      await api("PUT", `/s/${id.code}/vote`, { token: id.token, body: { questionId: data.question!.id, key } });
       onVoted();
     } catch {
       setMine(v.mine);
@@ -346,17 +346,17 @@ function Vote({ data, id, onVoted }: { data: PlayerView; id: Identity; onVoted: 
     <section className="rise space-y-4">
       <div className="card p-5">
         <p className="font-display text-xl font-bold">{data.question!.shared.text}</p>
-        <p className="mt-2 text-lg text-gold">🗳️ Stem på det beste svaret (ikke ditt eget)!</p>
+        <p className="mt-2 text-lg text-gold">🗳️ Stem på det beste svaret fra et annet lag! Laget med flest stemmer vinner.</p>
       </div>
       {v.options.length === 0 && <p className="text-center text-fur">Ingen andre svar å stemme på…</p>}
       <div className="grid gap-2">
         {v.options.map((o) => (
           <button
-            key={o.groupNo}
-            onClick={() => cast(o.groupNo)}
-            className={`rounded-xl px-4 py-3 text-left text-lg font-semibold transition ${mine === o.groupNo ? "bg-gold text-night" : "bg-white/5"}`}
+            key={o.key}
+            onClick={() => cast(o.key)}
+            className={`rounded-xl px-4 py-3 text-left text-lg font-semibold transition ${mine === o.key ? "bg-gold text-night" : "bg-white/5"}`}
           >
-            {mine === o.groupNo ? "✓ " : ""}
+            {mine === o.key ? "✓ " : ""}
             {o.text}
           </button>
         ))}

@@ -135,7 +135,8 @@ export function publicQuestionView(q: Question, slot: ViewSlot | null, phase: Ph
     split,
     part: slot === "C" || slot === "screen" ? null : part,
     options: showOptions ? q.options : null,
-    canAnswer: answers && slot !== "C" && slot !== "screen",
+    // vote questions: every phone (also C) writes its own answer
+    canAnswer: q.answer?.vote ? slot !== null && slot !== "screen" : answers && slot !== "C" && slot !== "screen",
     answerSlot: q.answerSlot,
     plays: q.plays ?? null,
     vote: !!q.answer?.vote,
@@ -193,7 +194,11 @@ export async function playerView(env: Env, code: string, player: PlayerRow) {
       out.question = publicQuestionView(q, me?.slot ?? null, phase, s.q_index, qs.length);
       if (me) {
         const rows = await groupAnswers(env, s.code, q.id, me.group_no);
-        const visible = q.type === "song" && !q.plays ? rows.filter((r) => r.slot === songSlot(me.slot)) : rows;
+        const visible = q.answer?.vote
+          ? rows.filter((r) => r.slot === player.id)
+          : q.type === "song" && !q.plays
+            ? rows.filter((r) => r.slot === songSlot(me.slot))
+            : rows;
         out.answer = visible.map((r) => ({
           slot: r.slot,
           value: r.value_json ? JSON.parse(r.value_json) : null,
@@ -221,10 +226,10 @@ export async function playerView(env: Env, code: string, player: PlayerRow) {
           out.groupPoints = rows.reduce((sum, r) => sum + (r.points ?? 0), 0);
           if (q.answer?.vote) {
             const all = await voteBoard(env, s.code, q.id);
-            const mine = await env.DB.prepare("SELECT group_no FROM votes WHERE session = ? AND question_id = ? AND player_id = ?")
+            const mine = await env.DB.prepare("SELECT target FROM votes WHERE session = ? AND question_id = ? AND player_id = ?")
               .bind(s.code, q.id, player.id)
-              .first<{ group_no: number }>();
-            out.vote = { options: all.filter((o) => o.groupNo !== me.group_no).map(({ groupNo, text }) => ({ groupNo, text })), mine: mine?.group_no ?? null };
+              .first<{ target: string | null }>();
+            out.vote = { options: all.filter((o) => o.groupNo !== me.group_no).map(({ key, text }) => ({ key, text })), mine: mine?.target ?? null };
           }
         }
       }
@@ -286,7 +291,8 @@ export async function submitAnswer(env: Env, code: string, player: PlayerRow, bo
   if (!view.canAnswer) throw new HttpError(403, "not_your_turn");
 
   const value = validateValue(q, body.value);
-  const slot = q.type === "song" && !q.plays ? songSlot(g.slot) : "*";
+  // vote questions: one answer per player (slot = player id); songs "each": per phone; else per group
+  const slot = q.answer?.vote ? player.id : q.type === "song" && !q.plays ? songSlot(g.slot) : "*";
   await env.DB.prepare(
     `INSERT INTO answers (session, question_id, round, group_no, slot, value_json, by_player, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -556,24 +562,28 @@ export async function masterView(env: Env, code: string) {
 
 // ---------------------------------------------------------------- voting on answers (text questions with answer.vote)
 
-/** Every group's answer + its votes; anonymous (no names) so it can go on the big screen. */
+/** Every player's answer + its votes; anonymous (no names) so it can go on the big screen.
+ *  `key` identifies the answer (its row's slot). Team score = the sum over the team's answers. */
 async function voteBoard(env: Env, code: string, qid: string) {
   const [ans, votes] = await Promise.all([
-    env.DB.prepare("SELECT group_no, value_json FROM answers WHERE session = ? AND question_id = ? AND value_json IS NOT NULL ORDER BY group_no")
+    env.DB.prepare("SELECT group_no, slot, value_json FROM answers WHERE session = ? AND question_id = ? AND value_json IS NOT NULL ORDER BY group_no, updated_at")
       .bind(code, qid)
-      .all<{ group_no: number; value_json: string }>(),
-    env.DB.prepare("SELECT group_no, COUNT(*) AS n FROM votes WHERE session = ? AND question_id = ? GROUP BY group_no")
+      .all<{ group_no: number; slot: string; value_json: string }>(),
+    env.DB.prepare("SELECT target, COUNT(*) AS n FROM votes WHERE session = ? AND question_id = ? GROUP BY target")
       .bind(code, qid)
-      .all<{ group_no: number; n: number }>(),
+      .all<{ target: string; n: number }>(),
   ]);
-  return ans.results.map((a) => ({
-    groupNo: a.group_no,
-    text: String(JSON.parse(a.value_json).text ?? ""),
-    votes: votes.results.find((v) => v.group_no === a.group_no)?.n ?? 0,
-  }));
+  return ans.results
+    .map((a) => ({
+      groupNo: a.group_no,
+      key: `${a.group_no}:${a.slot}`,
+      text: String(JSON.parse(a.value_json).text ?? ""),
+      votes: votes.results.find((v) => v.target === `${a.group_no}:${a.slot}`)?.n ?? 0,
+    }))
+    .filter((a) => a.text.trim());
 }
 
-/** PUT /s/:code/vote {questionId, groupNo}: during the reveal, for another group's answer. */
+/** PUT /s/:code/vote {questionId, key}: during the reveal, for an answer from another team. */
 export async function castVote(env: Env, code: string, player: PlayerRow, body: Record<string, unknown>) {
   const s = (await mustSession(env, code)) as Session;
   if (effectivePhase(s) !== "reveal") throw new HttpError(409, "not_voting_now");
@@ -582,15 +592,14 @@ export async function castVote(env: Env, code: string, player: PlayerRow, body: 
   const g = await env.DB.prepare("SELECT group_no FROM groups WHERE session = ? AND round = ? AND player_id = ?")
     .bind(s.code, s.round, player.id)
     .first<{ group_no: number }>();
-  const target = Number(body.groupNo);
-  if (g && g.group_no === target) throw new HttpError(403, "not_your_own");
-  const exists = (await voteBoard(env, s.code, q.id)).some((o) => o.groupNo === target);
-  if (!exists) throw new HttpError(400, "bad_vote");
+  const target = (await voteBoard(env, s.code, q.id)).find((o) => o.key === body.key);
+  if (!target) throw new HttpError(400, "bad_vote");
+  if (g && g.group_no === target.groupNo) throw new HttpError(403, "not_your_own_team");
   await env.DB.prepare(
-    `INSERT INTO votes (session, question_id, player_id, group_no, created_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(session, question_id, player_id) DO UPDATE SET group_no = excluded.group_no, created_at = excluded.created_at`,
+    `INSERT INTO votes (session, question_id, player_id, group_no, target, created_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(session, question_id, player_id) DO UPDATE SET group_no = excluded.group_no, target = excluded.target, created_at = excluded.created_at`,
   )
-    .bind(s.code, q.id, player.id, target, nowIso())
+    .bind(s.code, q.id, player.id, target.groupNo, target.key, nowIso())
     .run();
   await bumpVersion(env, s.code);
   return { ok: true };
