@@ -3,6 +3,7 @@ import { isMatch } from "../../shared/match";
 import { CATEGORIES, type Category, type Question, type Slot } from "../../shared/types";
 import type { PlayerRow } from "./auth";
 import { shuffleGroups } from "./groups";
+import { sessionAssignments } from "./clips";
 import { fromRow } from "./questions";
 import { bumpVersion, mustSession, type SessionRow } from "./sessions";
 import { HttpError, nowIso } from "./util";
@@ -181,7 +182,7 @@ export async function playerView(env: Env, code: string, player: PlayerRow) {
           )
             .bind(s.code, q.id, me.group_no, songSlot(me.slot))
             .first<{ clip_id: string }>();
-          out.clip = { available: !!a && me.slot !== "C" };
+          out.clip = { available: !!a && me.slot !== "C", key: a && me.slot !== "C" ? a.clip_id : null };
           if (phase === "reveal" && a) out.song = await songInfo(env, a.clip_id);
         }
         if (phase === "reveal") {
@@ -318,7 +319,8 @@ export async function autoScore(env: Env, code: string, q: Question) {
       const song = assigned.find((a) => a.group_no === r.group_no && a.slot === r.slot);
       if (!song) continue;
       const v = JSON.parse(r.value_json!);
-      const pts = (isMatch(v.artist, song.artist) ? q.points / 2 : 0) + (isMatch(v.title, song.title) ? q.points / 2 : 0);
+      const artists = song.artist.split(/,\s*|\s+&\s+/);
+      const pts = (isMatch(v.artist, song.artist, artists) ? q.points / 2 : 0) + (isMatch(v.title, song.title) ? q.points / 2 : 0);
       stmts.push(set(r, pts));
     }
   }
@@ -473,7 +475,9 @@ export async function masterView(env: Env, code: string) {
     answers = r.results;
   }
   const groupNos = [...new Set(groups.map((g) => g.group_no))];
+  const assignments = await sessionAssignments(env, s.code);
   return {
+    assignments,
     session: sessionSummary(s, phase),
     qIndex: s.q_index,
     roundQuestions: qs, // full, with answers: master only

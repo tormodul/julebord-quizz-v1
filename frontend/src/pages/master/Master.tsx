@@ -6,6 +6,7 @@ import { usePoll } from "../../usePoll";
 import type { MasterView, SessionListItem } from "../../views";
 import Groups from "./Groups";
 import Live from "./Live";
+import Music from "./Music";
 import Questions from "./Questions";
 import Scores from "./Scores";
 import TestTools from "./TestTools";
@@ -18,7 +19,7 @@ export type MasterCtx = {
   refresh: () => void;
 };
 
-type Tab = "live" | "groups" | "questions" | "scores" | "test";
+type Tab = "live" | "groups" | "music" | "questions" | "scores" | "test";
 
 export default function Master() {
   const [pin, setPin] = useState<string | null>(() => store.get<string>("masterPin"));
@@ -172,6 +173,7 @@ function SessionConsole({
   const tabs: [Tab, string][] = [
     ["live", "🎬 Live"],
     ["groups", "👥 Grupper"],
+    ["music", "🎵 Musikk"],
     ["questions", "❓ Spørsmål"],
     ["scores", "🏆 Poeng"],
     ...(!IS_LIVE ? ([["test", "🧪 Test"]] as [Tab, string][]) : []),
@@ -215,6 +217,7 @@ function SessionConsole({
       <div className="mt-3">
         {tab === "live" && <Live ctx={ctx} />}
         {tab === "groups" && <Groups ctx={ctx} />}
+        {tab === "music" && <Music ctx={ctx} />}
         {tab === "questions" && <Questions call={ctx.call} />}
         {tab === "scores" && <Scores ctx={ctx} />}
         {tab === "test" && !IS_LIVE && <TestTools ctx={ctx} />}

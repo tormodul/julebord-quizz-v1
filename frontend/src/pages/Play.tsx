@@ -1,6 +1,7 @@
 // The player's phone #/play (design.md §6) [F-1, F-6, F-7, F-9, GR-5, SP-*, SC-5, Q-*]
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_ENV, IS_LIVE, api } from "../api";
+import ClipPlayer from "../components/ClipPlayer";
 import Confetti from "../components/Confetti";
 import { CATEGORY, CHEERS, ROASTS, SLOT_C_TRACK, pick, t } from "../copy";
 import { clearIdentity, getIdentity, setIdentity, type Identity } from "../identity";
@@ -312,10 +313,11 @@ function AnswerInput({ q, data, id, open, onSaved }: { q: QuestionView; data: Pl
       )}
       {q.type === "song" && (
         <>
-          <div className="card flex flex-col items-center gap-2 p-6 text-center">
-            <div className="pulse flex h-24 w-24 items-center justify-center rounded-full bg-tartan text-5xl">🎵</div>
-            <p className="text-sm text-fur">{data.clip?.available ? "Låtavspilling kommer torsdag 😉" : "Quizmasteren har ikke gitt deg en låt ennå"}</p>
-          </div>
+          {data.clip?.available && data.clip.key ? (
+            <ClipPlayer code={id.code} token={id.token} clipKey={data.clip.key} />
+          ) : (
+            <div className="card p-6 text-center text-fur">⏳ Quizmasteren har ikke gitt deg en låt ennå…</div>
+          )}
           <input className={input} disabled={!open} placeholder={t.artist} value={value.artist ?? ""} onChange={(e) => change({ ...value, artist: e.target.value })} />
           <input className={input} disabled={!open} placeholder={t.songTitle} value={value.title ?? ""} onChange={(e) => change({ ...value, title: e.target.value })} />
         </>

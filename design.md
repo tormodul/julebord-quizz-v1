@@ -402,6 +402,7 @@ It works on a phone, and on a laptop next to the `/screen` window.
 - **Q-4d** reworded: clips are fetched when the question opens and kept small (≈ 300 KB), so they play within ~1 s, instead of preloading at round start (which conflicted with Q-4b).
 - **NF-5:** no Spotify client secret is needed (oEmbed + embed only). The only secret is `MASTER_PIN`.
 - **T-10** (14 Dec): dates moved, because work resumed on 14 Dec. TEST with the join flow by **15 Dec**, a full playthrough in TEST by **17 Dec**, and the LIVE dress rehearsal on **18 Dec**.
+- **§6.1 audio source** (19 Dec): song clips are Spotify's own 30-second previews instead of mp3 files cut by hand. The master pastes track links into the 🎵 Musikk tab; the Worker reads the title, artist, cover and preview URL from the public embed page (`api/src/spotify.ts`) and stores them in `clips` (migration 0003). Phones get the audio only through `GET /s/:code/clip`, which streams the preview as bare `audio/mpeg` (`no-store`, no name) for the phone's own group and slot while the question is open or locked. Q-4a and Q-4b are unchanged. Songs are assigned by hand per question × group × A/B [Q-4e]. If Spotify ever stops serving a preview, the Worker looks the track up again once.
 
 ## 15. Risks
 | Risk | Mitigation |

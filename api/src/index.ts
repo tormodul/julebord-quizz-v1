@@ -3,6 +3,7 @@
 import { requireMaster, requirePlayer } from "./auth";
 import { addAdjustment, masterAction, masterView, playerView, screenView, setScore, submitAnswer } from "./flow";
 import { setGroups } from "./groups";
+import { addClips, deleteClip, listClips, masterClipAudio, playerClip, setAssignment, updateClip } from "./clips";
 import { addBots, botsAnswer, resetSession } from "./testing";
 import {
   createQuestion,
@@ -44,6 +45,10 @@ route("PUT", "/s/:code/answer", async ({ req, env, params }) => {
   return submitAnswer(env, s.code, await requirePlayer(req, env, s.code), await readJson(req, 4096));
 });
 route("GET", "/s/:code/screen", async ({ env, params }) => screenView(env, params.code));
+route("GET", "/s/:code/clip", async ({ req, env, params }) => {
+  const s = await mustSession(env, params.code);
+  return playerClip(env, s.code, await requirePlayer(req, env, s.code));
+});
 
 // ---------- quizmaster ----------
 route("GET", "/master/whoami", async ({ env }) => ({ ok: true, env: env.ENV_NAME }), master);
@@ -58,6 +63,12 @@ route("POST", "/master/s/:code/groups", async ({ req, env, params }) => {
   await setGroups(env, s.code, s.round, body.groups);
   return masterView(env, s.code);
 }, master);
+route("PUT", "/master/s/:code/assignments", async ({ req, env, params }) => setAssignment(env, params.code, await readJson(req)), master);
+route("GET", "/master/clips", async ({ env }) => listClips(env), master);
+route("POST", "/master/clips", async ({ req, env }) => addClips(env, await readJson(req)), master);
+route("PUT", "/master/clips/:id", async ({ req, env, params }) => updateClip(env, params.id, await readJson(req)), master);
+route("DELETE", "/master/clips/:id", async ({ env, params }) => deleteClip(env, params.id), master);
+route("GET", "/master/clips/:id/audio", async ({ env, params }) => masterClipAudio(env, params.id), master);
 route("PUT", "/master/s/:code/score", async ({ req, env, params }) => setScore(env, params.code, await readJson(req)), master);
 route("POST", "/master/s/:code/adjust", async ({ req, env, params }) => addAdjustment(env, params.code, await readJson(req)), master);
 // TEST/local only

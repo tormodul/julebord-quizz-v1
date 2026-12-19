@@ -2,7 +2,7 @@
 // Dev tool: screenshot a page in headless Chrome at phone (or any) size, optionally with
 // localStorage pre-set (e.g. a player identity). No dependencies: talks CDP over WebSocket (Node 22).
 //   node scripts/shot.mjs --url "http://localhost:5173/julebord-quizz-v1/#/play" --out /tmp/play.png \
-//        --ls '{"jq.local.player":"{...}"}' --wait 2500 [--width 390 --height 844] [--full]
+//        --ls '{"jq.local.player":"{...}"}' --wait 2500 [--width 390 --height 844] [--full] [--click "Musikk"]
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,6 +52,11 @@ try {
   }
   await send("Page.navigate", { url });
   await sleep(wait);
+  if (args.click) {
+    // --click "text": click the first button containing that text, then wait again
+    await send("Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find((b) => b.textContent.includes(${JSON.stringify(args.click)}))?.click()` });
+    await sleep(wait);
+  }
   let clip;
   if (args.full) {
     const m = await send("Page.getLayoutMetrics");

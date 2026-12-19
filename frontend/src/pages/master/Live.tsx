@@ -243,6 +243,10 @@ function AnswerList({ ctx, q }: { ctx: MasterCtx; q: Question }) {
                   {slot !== "*" ? ` · mobil ${slot}` : ""} · {who}
                 </p>
                 <p className="font-display text-lg font-bold">{show(a?.value ?? null)}</p>
+                {q.type === "song" && (() => {
+                  const song = d.assignments.find((x) => x.questionId === q.id && x.groupNo === g.no && x.slot === slot);
+                  return <p className="truncate text-xs text-gold">🎵 {song ? `${song.artist} – ${song.title}` : "⚠️ ingen låt valgt (🎵 Musikk-fanen)"}</p>;
+                })()}
               </div>
               <span className={`min-w-12 rounded-lg px-2 py-1 text-center font-bold tabular-nums ${a?.points ? "bg-ok text-night" : a?.points === 0 ? "bg-tartan" : "bg-white/10"}`}>
                 {a?.points ?? "–"}

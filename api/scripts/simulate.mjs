@@ -369,11 +369,39 @@ async function flow() {
   const gA = songA.data.group.no;
   const pA = P.find((p) => p.name === songA.data.me.name);
   const pB = P.find((p) => p.name === sv.find((v) => v.data.group?.no === gA && v.data.group.slot === "B").data.me.name);
-  await answer(pA, qSong.id, { artist: "Wham", title: "Last Christmas" });
+
+  section("Hidden songs via Spotify previews [Q-4a, Q-4b, Q-4e]");
+  const added = await M("POST", "/master/clips", { links: "https://open.spotify.com/track/2xApGjvGHM3xrawfnArFzD\nnot-a-link" });
+  const clip = added.data?.added?.[0];
+  check("Spotify link → title + artist looked up", clip?.title === "The Santa Claus Boogie" && clip?.artist === "The Tractors", JSON.stringify(added.data));
+  check("bad link → per-line error", added.data?.errors?.length === 1);
+  if (clip && !clip.existed) cleanup.clips = [clip.id];
+  const as = await M("PUT", `/master/s/${code}/assignments`, { questionId: qSong.id, groupNo: gA, slot: "A", clipId: clip?.id });
+  check("assign song to group A phone", as.status === 200, JSON.stringify(as.data));
+  check("master sees the assignment", (await mv()).assignments.some((x) => x.groupNo === gA && x.slot === "A" && x.title === clip?.title));
+  const meA = (await me(pA)).data;
+  check("A: clip available, key set", meA.clip?.available === true && !!meA.clip.key);
+  check("A's view has no song name in it", !JSON.stringify(meA).toLowerCase().includes("santa"));
+  check("B (nothing assigned): not available", (await me(pB)).data.clip?.available === false);
+  const aud = await fetch(`${API}/s/${code}/clip`, { headers: { Authorization: `Bearer ${pA.token}` } });
+  const buf = new Uint8Array(await aud.arrayBuffer());
+  check("A gets plain audio", aud.status === 200 && aud.headers.get("content-type") === "audio/mpeg" && buf.length > 100000, `${aud.status} ${buf.length}`);
+  check("audio is not cacheable", aud.headers.get("cache-control") === "no-store");
+  check("no title in the audio bytes", !Buffer.from(buf).toString("latin1").toLowerCase().includes("santa"));
+  const pC = P.find((p) => p.name === songC.data.me.name);
+  check("C phone gets no clip", (await fetch(`${API}/s/${code}/clip`, { headers: { Authorization: `Bearer ${pC.token}` } })).status === 404);
+  check("B phone gets no clip", (await fetch(`${API}/s/${code}/clip`, { headers: { Authorization: `Bearer ${pB.token}` } })).status === 404);
+  check("no token → no clip", (await fetch(`${API}/s/${code}/clip`)).status === 401);
+  await answer(pA, qSong.id, { artist: "Tractors", title: "Santa Claus Boogie" });
+
   await answer(pB, qSong.id, { artist: "Mariah", title: "All I Want" });
   const songRows = (await mv()).answers.filter((a) => a.groupNo === gA);
   check("each phone answers its own song (2 rows) [Q-4]", songRows.length === 2 && songRows.some((r) => r.slot === "A") && songRows.some((r) => r.slot === "B"));
-  check("A only sees its own song answer", (await me(pA)).data.answer?.value?.title === "Last Christmas");
+  check("A only sees its own song answer", (await me(pA)).data.answer?.value?.title === "Santa Claus Boogie");
+  await toPhase("reveal");
+  const rows = (await mv()).answers.filter((a) => a.groupNo === gA);
+  check("correct artist+title → full points at reveal", rows.find((r) => r.slot === "A")?.points > 0, JSON.stringify(rows));
+  check("no clip after the question is revealed", (await fetch(`${API}/s/${code}/clip`, { headers: { Authorization: `Bearer ${pA.token}` } })).status === 404);
 
   section("Round 3 · challenge, timer, bonus, podium [Q-7, Q-8, SC-6, SC-7]");
   await toPhase("leaderboard");
@@ -433,6 +461,7 @@ async function flow() {
 }
 
 async function doCleanup() {
+  for (const id of cleanup.clips ?? []) await M("DELETE", `/master/clips/${id}`);
   section("Cleanup");
   for (const id of cleanup.questions) await M("DELETE", `/master/questions/${id}`);
   const left = await M("GET", "/master/questions");
