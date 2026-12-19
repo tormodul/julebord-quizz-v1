@@ -146,6 +146,11 @@ export function publicQuestionView(q: Question, slot: ViewSlot | null, phase: Ph
     view.options = q.options; // everyone sees the options at the reveal
     view.correct = q.answer?.correct ?? null;
     view.note = q.answer?.note ?? null;
+    // split question: at the reveal everyone (also the screen) sees the real question = the part without the options
+    if (split) {
+      const qPart = [q.partA, q.partB].find((p) => p && !p.showsOptions && p.text);
+      view.revealText = qPart?.text ?? null;
+    }
   }
   return view;
 }

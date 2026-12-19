@@ -78,7 +78,7 @@ export async function resetSession(env: Env, code: string) {
   requireTestEnv(env);
   const s = await mustSession(env, code);
   await env.DB.batch([
-    ...["answers", "clip_assignments", "groups", "session_skips", "adjustments"].map((t) =>
+    ...["answers", "clip_assignments", "groups", "session_skips", "adjustments", "votes"].map((t) =>
       env.DB.prepare(`DELETE FROM ${t} WHERE session = ?`).bind(s.code),
     ),
     env.DB.prepare(

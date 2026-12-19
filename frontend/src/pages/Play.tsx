@@ -424,7 +424,7 @@ function Reveal({ data, id, onVoted }: { data: PlayerView; id: Identity; onVoted
     <section className="rise space-y-4">
       {pts > 0 && <Confetti />}
       <div className="card p-5">
-        <p className="font-display text-xl font-bold">{q.shared.text}</p>
+        <p className="font-display text-xl font-bold">{q.revealText ?? q.shared.text}</p>
       </div>
       {q.type === "choice" && q.options && (
         <div className="grid gap-2">

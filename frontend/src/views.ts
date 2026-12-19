@@ -33,6 +33,7 @@ export type QuestionView = {
   answerSlot: AnswerSlot;
   plays?: "A" | "B" | null;
   vote?: boolean;
+  revealText?: string | null;
   points: number;
   timeLimitS: number | null;
   correct?: number | string | null;

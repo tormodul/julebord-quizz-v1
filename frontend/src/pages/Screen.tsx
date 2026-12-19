@@ -243,8 +243,8 @@ function QuestionStage({
       <div className="flex w-full items-center gap-[3vw]">
         <div className="flex-1">
           {q.shared.image && <img src={q.shared.image} alt="" className="mb-[2vh] max-h-[35vh] rounded-2xl" />}
-          <h1 className="font-black leading-tight" style={{ fontSize: fs(q.shared.text && q.shared.text.length > 90 ? 64 : 84) }}>
-            {q.shared.text}
+          <h1 className="font-black leading-tight" style={{ fontSize: fs((reveal && q.revealText) || (q.shared.text?.length ?? 0) > 90 ? 64 : 84) }}>
+            {(reveal && q.revealText) || q.shared.text}
           </h1>
           {q.split && !reveal && (
             <p className="mt-[2vh] text-fur" style={{ fontSize: fs(38) }}>
