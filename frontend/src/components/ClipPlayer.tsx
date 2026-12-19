@@ -15,7 +15,7 @@ function audioContext() {
 
 type State = "loading" | "ready" | "playing" | "error";
 
-export default function ClipPlayer({ code, token, clipKey }: { code: string; token: string; clipKey: string }) {
+export default function ClipPlayer({ code, token, clipKey, startS = 0, lengthS = null }: { code: string; token: string; clipKey: string; startS?: number; lengthS?: number | null }) {
   const [state, setState] = useState<State>("loading");
   const [progress, setProgress] = useState(0);
   const bytes = useRef<ArrayBuffer | null>(null);
@@ -62,7 +62,8 @@ export default function ClipPlayer({ code, token, clipKey }: { code: string; tok
     src.buffer = buffer.current;
     src.connect(ac.destination);
     const started = ac.currentTime;
-    const dur = buffer.current.duration;
+    const from = Math.min(startS, Math.max(0, buffer.current.duration - 1));
+    const dur = Math.min(lengthS ?? Infinity, buffer.current.duration - from);
     src.onended = () => {
       if (source.current === src) {
         setState("ready");
@@ -70,7 +71,7 @@ export default function ClipPlayer({ code, token, clipKey }: { code: string; tok
         cancelAnimationFrame(raf.current);
       }
     };
-    src.start();
+    src.start(0, from, dur); // only the hint: from `startS`, for `lengthS` seconds
     source.current = src;
     setState("playing");
     const tick = () => {
@@ -100,7 +101,7 @@ export default function ClipPlayer({ code, token, clipKey }: { code: string; tok
       </button>
       <p className="font-display text-lg font-bold">
         {state === "loading" && "Henter låta di…"}
-        {state === "ready" && (progress === 0 ? "Trykk for å høre låta di 🎧" : "Spill av igjen")}
+        {state === "ready" && (progress === 0 ? `Trykk for å høre låta${lengthS ? ` (${lengthS} sek)` : ""} 🎧` : "Spill av igjen")}
         {state === "playing" && "Lytt godt… (trykk for å stoppe)"}
         {state === "error" && "Fikk ikke hentet låta. Si fra til quizmasteren!"}
       </p>

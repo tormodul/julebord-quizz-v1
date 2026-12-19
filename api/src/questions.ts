@@ -25,6 +25,7 @@ type Row = {
   answer_json: string | null;
   points: number;
   time_limit_s: number | null;
+  clip_s?: number | null;
 };
 
 const parse = <T>(s: string | null): T | null => (s ? (JSON.parse(s) as T) : null);
@@ -43,6 +44,7 @@ export const fromRow = (r: Row): Question => ({
   answer: parse(r.answer_json),
   points: r.points,
   timeLimitS: r.time_limit_s,
+  clipS: r.clip_s ?? null,
 });
 
 const bad = (msg: string): never => {
@@ -106,6 +108,7 @@ export function validateQuestion(input: Record<string, unknown>, id: string): Qu
     if (a.correct !== undefined && a.correct !== null && a.correct !== "") answer.correct = a.correct as number | string;
     if (Array.isArray(a.aliases)) answer.aliases = a.aliases.map((x, i) => str(x, `aliases[${i}]`, 200)).filter(Boolean);
     if (a.note) answer.note = str(a.note, "answer.note");
+    if (a.vote && type === "text") answer.vote = true;
   }
   if (type === "choice") {
     const c = answer?.correct;
@@ -113,7 +116,7 @@ export function validateQuestion(input: Record<string, unknown>, id: string): Qu
       bad("choice answer.correct must be the index of the right option");
   }
   if (type === "number" && typeof answer?.correct !== "number") bad("number answer.correct must be a number");
-  if (type === "text" && typeof answer?.correct !== "string") bad("text answer.correct must be text");
+  if (type === "text" && !answer?.vote && typeof answer?.correct !== "string") bad("text answer.correct must be text (or answer.vote = true)");
 
   const points = input.points === undefined ? 1 : Number(input.points);
   if (!(points > 0 && points <= 100)) bad("points must be between 0 and 100");
@@ -122,7 +125,12 @@ export function validateQuestion(input: Record<string, unknown>, id: string): Qu
   if (timeLimitS !== null && !(Number.isInteger(timeLimitS) && timeLimitS >= 5 && timeLimitS <= 600))
     bad("timeLimitS must be 5–600 seconds");
 
+  const cs = input.clipS;
+  const clipS = cs === undefined || cs === null || cs === "" || !songish ? null : Number(cs);
+  if (clipS !== null && !(Number.isInteger(clipS) && clipS >= 3 && clipS <= 30)) bad("clipS must be 3–30 seconds");
+
   return {
+    clipS,
     id,
     category,
     sort: Number.isFinite(Number(input.sort)) ? Number(input.sort) : 0,
@@ -142,13 +150,13 @@ export function validateQuestion(input: Record<string, unknown>, id: string): Qu
 const upsert = (env: Env, q: Question) =>
   env.DB.prepare(
     `INSERT INTO questions (id, category, sort, active, type, shared_json, part_a_json, part_b_json,
-                            answer_slot, options_json, answer_json, points, time_limit_s, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            answer_slot, options_json, answer_json, points, time_limit_s, clip_s, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET category = excluded.category, sort = excluded.sort, active = excluded.active,
        type = excluded.type, shared_json = excluded.shared_json, part_a_json = excluded.part_a_json,
        part_b_json = excluded.part_b_json, answer_slot = excluded.answer_slot, options_json = excluded.options_json,
        answer_json = excluded.answer_json, points = excluded.points, time_limit_s = excluded.time_limit_s,
-       updated_at = excluded.updated_at`,
+       clip_s = excluded.clip_s, updated_at = excluded.updated_at`,
   ).bind(
     q.id,
     q.category,
@@ -163,6 +171,7 @@ const upsert = (env: Env, q: Question) =>
     q.answer ? JSON.stringify(q.answer) : null,
     q.points,
     q.timeLimitS,
+    q.clipS ?? null,
     nowIso(),
   );
 

@@ -96,7 +96,7 @@ export default function Music({ ctx }: { ctx: MasterCtx }) {
         {report && <p className="text-sm">{report}</p>}
         <ul className="max-h-[50vh] space-y-1 overflow-y-auto">
           {clips.map((c) => (
-            <ClipRow key={c.id} clip={c} pin={ctx.pin} onEdit={async (title, artist) => (await ctx.call("PUT", `/master/clips/${c.id}`, { title, artist }), load())} onDelete={async () => confirm(`Slette «${c.title}»?`) && (await ctx.call("DELETE", `/master/clips/${c.id}`), load())} />
+            <ClipRow key={c.id} clip={c} pin={ctx.pin} onSave={async (patch) => (await ctx.call("PUT", `/master/clips/${c.id}`, patch), load())} onDelete={async () => confirm(`Slette «${c.title}»?`) && (await ctx.call("DELETE", `/master/clips/${c.id}`), load())} />
           ))}
         </ul>
       </div>
@@ -164,41 +164,61 @@ export default function Music({ ctx }: { ctx: MasterCtx }) {
   );
 }
 
-function ClipRow({ clip, pin, onEdit, onDelete }: { clip: Clip; pin: string; onEdit: (t: string, a: string) => void; onDelete: () => void }) {
+function ClipRow({ clip, pin, onSave, onDelete }: { clip: Clip; pin: string; onSave: (patch: Record<string, unknown>) => void; onDelete: () => void }) {
   const audio = useRef<HTMLAudioElement | null>(null);
+  const stopAt = useRef<number | undefined>(undefined);
   const [playing, setPlaying] = useState(false);
+  const [open, setOpen] = useState(false);
   async function toggle() {
     if (playing) {
       audio.current?.pause();
+      clearTimeout(stopAt.current);
       setPlaying(false);
       return;
     }
     const r = await fetch(`${API_URL}/master/clips/${clip.id}/audio`, { headers: { Authorization: `Bearer ${pin}` } });
     if (!r.ok) return alert("Fikk ikke hentet forhåndslytting");
     audio.current = new Audio(URL.createObjectURL(await r.blob()));
+    audio.current.currentTime = clip.startS ?? 0; // hear exactly what the phones get (start + length)
     audio.current.onended = () => setPlaying(false);
     audio.current.play();
+    if (clip.playS) stopAt.current = window.setTimeout(() => (audio.current?.pause(), setPlaying(false)), clip.playS * 1000);
     setPlaying(true);
   }
   useEffect(() => () => audio.current?.pause(), []);
+  const blur = (key: string, old: unknown) => (e: React.FocusEvent<HTMLInputElement>) => {
+    const v = e.target.value.trim();
+    if (v !== String(old ?? "")) onSave({ [key]: v });
+  };
+  const small = "w-full rounded bg-night px-2 py-2 text-sm";
   return (
-    <li className="flex items-center gap-2 rounded-lg bg-white/5 p-2">
-      {clip.coverUrl && <img src={clip.coverUrl} alt="" className="h-10 w-10 rounded" />}
-      <button className="min-w-0 flex-1 text-left" onClick={() => {
-        const t = prompt("Tittel (brukes i poengsettingen):", clip.title);
-        if (t === null) return;
-        const a = prompt("Artist:", clip.artist);
-        if (a !== null) onEdit(t, a);
-      }}>
-        <p className="truncate font-semibold">{clip.title}</p>
-        <p className="truncate text-sm text-fur">{clip.artist}</p>
-      </button>
-      <button className="rounded bg-white/10 px-3 py-2" onClick={toggle}>
-        {playing ? "⏸" : "▶"}
-      </button>
-      <button className="px-2 text-tartan" onClick={onDelete}>
-        ✕
-      </button>
+    <li className="rounded-lg bg-white/5 p-2">
+      <div className="flex items-center gap-2">
+        {clip.coverUrl && <img src={clip.coverUrl} alt="" className="h-10 w-10 rounded" />}
+        <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(!open)}>
+          <p className="truncate font-semibold">{clip.title}</p>
+          <p className="truncate text-sm text-fur">
+            {clip.artist}
+            {clip.answer ? <b className="text-gold"> → {clip.answer}</b> : null}
+            {clip.startS || clip.playS ? <span> · ⏱ {clip.startS ?? 0}s{clip.playS ? `+${clip.playS}s` : ""}</span> : null}
+          </p>
+        </button>
+        <button className="rounded bg-white/10 px-3 py-2" onClick={toggle}>
+          {playing ? "⏸" : "▶"}
+        </button>
+        <button className="px-2 text-tartan" onClick={onDelete}>
+          ✕
+        </button>
+      </div>
+      {open && (
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <input className={small} defaultValue={clip.title} placeholder="Tittel" onBlur={blur("title", clip.title)} />
+          <input className={small} defaultValue={clip.artist} placeholder="Artist" onBlur={blur("artist", clip.artist)} />
+          <input className={`${small} col-span-2`} defaultValue={clip.answer ?? ""} placeholder="Fasit for «låt → kategori», f.eks. Paris / Pariz" onBlur={blur("answer", clip.answer)} />
+          <input className={small} inputMode="decimal" defaultValue={clip.startS ?? ""} placeholder="Start (sek i utdraget)" onBlur={blur("startS", clip.startS)} />
+          <input className={small} inputMode="numeric" defaultValue={clip.playS ?? ""} placeholder="Lengde (overstyrer spm.)" onBlur={blur("playS", clip.playS)} />
+        </div>
+      )}
     </li>
   );
 }

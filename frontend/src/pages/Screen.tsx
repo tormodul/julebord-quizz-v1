@@ -1,6 +1,6 @@
 // Presenter screen #/screen?code=XXXXX: 16:9, read from across the table (design.md §12) [D-6, D-7, D-8]
 // Shows only what the public screen view contains: never answers before reveal, never A/B parts.
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import hero from "../../../images/main-image.jpeg";
 import { IS_LIVE, api, store } from "../api";
 import Confetti from "../components/Confetti";
@@ -18,6 +18,7 @@ type ScreenData = {
   question?: QuestionView;
   answered?: { groups: number; of: number };
   songs?: { title: string; artist: string; coverUrl?: string; answer?: string | null }[];
+  votes?: { groupNo: number; text: string; votes: number }[];
 };
 
 const codeFromHash = () => new URLSearchParams(location.hash.split("?")[1] ?? "").get("code")?.toUpperCase() ?? null;
@@ -71,7 +72,7 @@ function ScreenInner({ code }: { code: string }) {
             {s.phase === "groups" && <Groups groups={data.groups ?? []} />}
             {s.phase === "intro" && <Intro s={s} />}
             {(s.phase === "open" || s.phase === "locked" || s.phase === "reveal") && data.question && (
-              <QuestionStage q={data.question} s={s} answered={data.answered} songs={data.songs} left={secs(s.endsAt)} timer={secs(s.timerEndsAt)} />
+              <QuestionStage q={data.question} s={s} answered={data.answered} songs={data.songs} votes={data.votes} left={secs(s.endsAt)} timer={secs(s.timerEndsAt)} />
             )}
           </div>
         </>
@@ -224,6 +225,7 @@ function QuestionStage({
   s,
   answered,
   songs,
+  votes,
   left,
   timer,
 }: {
@@ -231,6 +233,7 @@ function QuestionStage({
   s: SessionSummary;
   answered?: { groups: number; of: number };
   songs?: ScreenData["songs"];
+  votes?: ScreenData["votes"];
   left: number | null;
   timer: number | null;
 }) {
@@ -283,6 +286,23 @@ function QuestionStage({
           <p className="font-display font-black" style={{ fontSize: fs(110) }}>
             {String(q.correct)}
           </p>
+        </div>
+      )}
+      {reveal && votes && (
+        <div className="w-full space-y-[1.2vh]">
+          <p className="text-center font-bold text-gold" style={{ fontSize: fs(40) }}>
+            🗳️ Stem på mobilen! (ikke ditt eget)
+          </p>
+          {[...votes].sort((a, b) => b.votes - a.votes).map((v, i) => (
+            <div key={v.groupNo} className="pop card flex items-center gap-[2vw] px-[2vw] py-[1.5vh]" style={{ animationDelay: `${i * 0.1}s` }}>
+              <p className="flex-1 font-display font-bold" style={{ fontSize: fs(42) }}>
+                {v.text}
+              </p>
+              <p className="font-display font-black tabular-nums text-gold" style={{ fontSize: fs(60) }}>
+                {v.votes}
+              </p>
+            </div>
+          ))}
         </div>
       )}
       {reveal && songs && songs.length > 0 && (
@@ -354,17 +374,29 @@ function Board({ list }: { list: BoardEntry[] }) {
 function Podium({ list }: { list: BoardEntry[] }) {
   const top = list.slice(0, 3);
   const medal = ["🥇", "🥈", "🥉"];
+  // 3rd place, then 2nd, then a drumroll, then the winner [user's request, 19 Dec]
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const ts = [2000, 6000, 10000, 14000].map((ms, i) => setTimeout(() => setStep(i + 1), ms));
+    return () => ts.forEach(clearTimeout);
+  }, []);
+  const shown = (i: number) => (i === 2 ? step >= 1 : i === 1 ? step >= 2 : step >= 4);
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-end pb-[6vh]">
-      <Confetti count={220} />
+      {step >= 4 && <Confetti count={220} />}
       <Snow count={60} />
+      {step === 3 && (
+        <p className="pulse absolute top-[30vh] font-display font-black text-gold" style={{ fontSize: fs(110) }}>
+          🥁 Og vinneren er…
+        </p>
+      )}
       <h1 className="absolute top-[6vh] font-black" style={{ fontSize: fs(120) }}>
         {t.podium}
       </h1>
       <div className="flex w-[70vw] items-end justify-center gap-[2vw]">
         {[1, 0, 2].map((i) =>
           top[i] ? (
-            <div key={i} className="pop flex flex-1 flex-col items-center" style={{ animationDelay: `${(2 - i) * 0.6}s` }}>
+            <div key={i} className={`flex flex-1 flex-col items-center ${shown(i) ? "pop" : "invisible"}`}>
               <div style={{ fontSize: fs(120) }}>{medal[top[i].rank - 1] ?? "🎖️"}</div>
               <div className="font-display font-black" style={{ fontSize: fs(64) }}>
                 {top[i].name}

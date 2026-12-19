@@ -244,6 +244,7 @@ function AnswerList({ ctx, q }: { ctx: MasterCtx; q: Question }) {
                   {slot !== "*" ? ` · mobil ${slot}` : ""} · {who}
                 </p>
                 <p className="font-display text-lg font-bold">{show(a?.value ?? null)}</p>
+                {d.votes && <p className="text-sm text-gold">🗳️ {d.votes.find((v) => v.groupNo === g.no)?.votes ?? 0} stemmer</p>}
                 {songish && (() => {
                   const song = d.assignments.find((x) => x.questionId === q.id && x.groupNo === g.no && x.slot === (q.plays ? "P" : slot));
                   return (
@@ -282,7 +283,42 @@ function AnswerList({ ctx, q }: { ctx: MasterCtx; q: Question }) {
           );
         }),
       )}
+      {q.type === "challenge" && <Chugs ctx={ctx} />}
       <p className="text-xs text-snow/40">«·a» = automatisk poeng. Trykk ✓/½/✗ for å overstyre. Overstyring blir stående.</p>
+    </div>
+  );
+}
+
+/** 🍺 per player: +20 to the chugger AND +20 to their whole group (each member) [user's rule, 19 Dec]. */
+function Chugs({ ctx }: { ctx: MasterCtx }) {
+  const { data: d, code } = ctx;
+  const chug = async (playerId: string, groupNo: number, sign: 1 | -1) => {
+    await ctx.call("POST", `/master/s/${code}/adjust`, { playerId, points: 20 * sign, note: "🍺 chug" });
+    await ctx.call("POST", `/master/s/${code}/adjust`, { groupNo, points: 20 * sign, note: "🍺 chug (lag)" });
+  };
+  return (
+    <div className="card space-y-2 p-3">
+      <p className="font-bold">🍺 Chug: +20 til den som chugger og +20 til hele laget</p>
+      {d.groups.map((g) => (
+        <div key={g.no} className="flex flex-wrap items-center gap-2">
+          <span className="w-8 font-bold text-gold">G{g.no}</span>
+          {g.members.map((m) => {
+            const n = d.chugs?.[m.id] ?? 0;
+            return (
+              <span key={m.id} className="flex items-center gap-1 rounded-lg bg-white/5 p-1">
+                <button className="btn btn-ghost min-h-10 px-3 py-1 text-base" onClick={() => chug(m.id, g.no, 1)}>
+                  🍺 {m.name} {n > 0 ? `×${n}` : ""}
+                </button>
+                {n > 0 && (
+                  <button className="px-2 text-sm text-tartan" title="Angre én" onClick={() => confirm(`Angre én chug for ${m.name}?`) && chug(m.id, g.no, -1)}>
+                    ↶
+                  </button>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }

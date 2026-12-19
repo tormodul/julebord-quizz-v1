@@ -34,6 +34,8 @@ type Draft = {
   note: string;
   points: string;
   timeLimitS: string;
+  clipS: string;
+  vote: boolean;
   active: boolean;
 };
 
@@ -55,6 +57,8 @@ const empty = (category: Category = "basic"): Draft => ({
   note: "",
   points: "1",
   timeLimitS: "",
+  clipS: "",
+  vote: false,
   active: true,
 });
 
@@ -79,6 +83,8 @@ function toDraft(q: Question): Draft {
     note: q.answer?.note ?? "",
     points: String(q.points),
     timeLimitS: q.timeLimitS ? String(q.timeLimitS) : "",
+    clipS: q.clipS ? String(q.clipS) : "",
+    vote: !!q.answer?.vote,
     active: q.active,
   };
 }
@@ -103,9 +109,10 @@ function toBody(d: Draft) {
         ? d.note.trim()
           ? { note: d.note.trim() }
           : null
-        : { correct, aliases: d.aliases.split(",").map((a) => a.trim()).filter(Boolean), note: d.note.trim() || undefined },
+        : { correct, aliases: d.aliases.split(",").map((a) => a.trim()).filter(Boolean), note: d.note.trim() || undefined, vote: d.type === "text" && d.vote ? true : undefined },
     points: Number(d.points.replace(",", ".")) || 1,
     timeLimitS: d.timeLimitS ? Number(d.timeLimitS) : null,
+    clipS: (d.type === "song" || d.type === "songtext") && d.clipS ? Number(d.clipS) : null,
     active: d.active,
   };
 }
@@ -352,6 +359,18 @@ function Editor({ draft, onCancel, onSave }: { draft: Draft; onCancel: () => voi
             </button>
           )}
         </div>
+      )}
+      {d.type === "text" && (
+        <label className="flex items-center gap-2 font-semibold">
+          <input type="checkbox" checked={d.vote} onChange={(e) => set("vote", e.target.checked)} className="h-5 w-5" />
+          🗳️ Avstemning: ved fasit stemmer alle på de andre lagenes svar (fasit valgfri)
+        </label>
+      )}
+      {(d.type === "song" || d.type === "songtext") && (
+        <label className="block">
+          <Label>Spill bare de første … sekundene av låta (tomt = hele utdraget, maks 30)</Label>
+          <input className={field} inputMode="numeric" placeholder="30" value={d.clipS} onChange={(e) => set("clipS", e.target.value)} />
+        </label>
       )}
       {(d.type === "text" || d.type === "number") && (
         <div className="grid grid-cols-2 gap-2">

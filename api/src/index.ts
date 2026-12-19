@@ -1,7 +1,7 @@
 // Julebord Quiz API: Cloudflare Worker + D1 (design.md §2, §10).
 // Routes: /s/:code/... (players + screen), /master/... (MASTER_PIN).
 import { requireMaster, requirePlayer } from "./auth";
-import { addAdjustment, masterAction, masterView, playerView, screenView, setScore, submitAnswer } from "./flow";
+import { addAdjustment, castVote, masterAction, masterView, playerView, screenView, setScore, submitAnswer } from "./flow";
 import { setGroups } from "./groups";
 import { addClips, deleteClip, listClips, masterClipAudio, playerClip, setAssignment, updateClip } from "./clips";
 import { addBots, botsAnswer, resetSession } from "./testing";
@@ -45,6 +45,10 @@ route("PUT", "/s/:code/answer", async ({ req, env, params }) => {
   return submitAnswer(env, s.code, await requirePlayer(req, env, s.code), await readJson(req, 4096));
 });
 route("GET", "/s/:code/screen", async ({ env, params }) => screenView(env, params.code));
+route("PUT", "/s/:code/vote", async ({ req, env, params }) => {
+  const s = await mustSession(env, params.code);
+  return castVote(env, s.code, await requirePlayer(req, env, s.code), await readJson(req));
+});
 route("GET", "/s/:code/clip", async ({ req, env, params }) => {
   const s = await mustSession(env, params.code);
   return playerClip(env, s.code, await requirePlayer(req, env, s.code));

@@ -6,8 +6,8 @@ import { bumpVersion, mustSession } from "./sessions";
 import { fetchTrack, parseTrackId } from "./spotify";
 import { HttpError, newId } from "./util";
 
-type ClipRow = { id: string; title: string; artist: string; spotify_id: string | null; spotify_url: string | null; cover_url: string | null; preview_url: string | null; duration_s: number | null };
-const toClip = (r: ClipRow) => ({ id: r.id, title: r.title, artist: r.artist, spotifyId: r.spotify_id, spotifyUrl: r.spotify_url, coverUrl: r.cover_url, durationS: r.duration_s });
+type ClipRow = { id: string; title: string; artist: string; spotify_id: string | null; spotify_url: string | null; cover_url: string | null; preview_url: string | null; duration_s: number | null; start_s: number | null; play_s: number | null; answer: string | null };
+const toClip = (r: ClipRow) => ({ id: r.id, title: r.title, artist: r.artist, spotifyId: r.spotify_id, spotifyUrl: r.spotify_url, coverUrl: r.cover_url, durationS: r.duration_s, startS: r.start_s, playS: r.play_s, answer: r.answer });
 
 export async function listClips(env: Env) {
   const { results } = await env.DB.prepare("SELECT * FROM clips ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE").all<ClipRow>();
@@ -51,14 +51,30 @@ export async function addClips(env: Env, body: { links?: unknown }) {
   return { added, errors };
 }
 
-/** PUT /master/clips/:id {title?, artist?}: fix what auto-scoring compares against. */
-export async function updateClip(env: Env, id: string, body: { title?: unknown; artist?: unknown }) {
+/** PUT /master/clips/:id {title?, artist?, answer?, startS?, playS?}: what scoring compares against + timing. */
+export async function updateClip(env: Env, id: string, body: Record<string, unknown>) {
   const c = await env.DB.prepare("SELECT * FROM clips WHERE id = ?").bind(id).first<ClipRow>();
   if (!c) throw new HttpError(404, "unknown_clip");
-  const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 200) : c.title;
-  const artist = typeof body.artist === "string" && body.artist.trim() ? body.artist.trim().slice(0, 200) : c.artist;
-  await env.DB.prepare("UPDATE clips SET title = ?, artist = ? WHERE id = ?").bind(title, artist, id).run();
-  return { ...toClip(c), title, artist };
+  const txt = (v: unknown, old: string) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : old);
+  const opt = (k: string, old: string | null) => (k in body ? (typeof body[k] === "string" && (body[k] as string).trim() ? (body[k] as string).trim().slice(0, 200) : null) : old);
+  const num = (k: string, old: number | null, min: number, max: number) => {
+    if (!(k in body)) return old;
+    if (body[k] === null || body[k] === "") return null;
+    const n = Number(body[k]);
+    if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(400, "bad_" + k);
+    return n;
+  };
+  const n = {
+    title: txt(body.title, c.title),
+    artist: txt(body.artist, c.artist),
+    answer: opt("answer", c.answer),
+    start_s: num("startS", c.start_s, 0, 29),
+    play_s: num("playS", c.play_s, 3, 30),
+  };
+  await env.DB.prepare("UPDATE clips SET title = ?, artist = ?, answer = ?, start_s = ?, play_s = ? WHERE id = ?")
+    .bind(n.title, n.artist, n.answer, n.start_s, n.play_s, id)
+    .run();
+  return toClip({ ...c, ...n });
 }
 
 export async function deleteClip(env: Env, id: string) {
@@ -103,7 +119,7 @@ export async function setAssignment(env: Env, code: string, body: Record<string,
 /** All assignments of a session, with song info: master only. */
 export async function sessionAssignments(env: Env, code: string) {
   const { results } = await env.DB.prepare(
-    `SELECT a.question_id AS questionId, a.round, a.group_no AS groupNo, a.slot, a.clip_id AS clipId, a.answer, c.title, c.artist
+    `SELECT a.question_id AS questionId, a.round, a.group_no AS groupNo, a.slot, a.clip_id AS clipId, COALESCE(a.answer, c.answer) AS answer, c.title, c.artist
        FROM clip_assignments a JOIN clips c ON c.id = a.clip_id WHERE a.session = ?`,
   )
     .bind(code)

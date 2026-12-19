@@ -205,7 +205,8 @@ async function flow() {
   const qTimed = await mk({ category: "basic", type: "text", shared: { text: "sim: Tidsbegrenset" }, answer: { correct: "y" }, timeLimitS: 5, sort: 100005 });
   const qSong = await mk({ category: "music", type: "song", answerSlot: "each", shared: { text: "sim: Hvilken sang?" }, sort: 100001 });
   const qPass = await mk({ category: "music", type: "song", shared: { text: "sim: Én spiller, én svarer" }, sort: 100002 });
-  const qCat = await mk({ category: "music", type: "songtext", shared: { text: "sim: Hvilket sted handler låta om?" }, sort: 100003 });
+  const qCat = await mk({ category: "music", type: "songtext", shared: { text: "sim: Hvilket sted handler låta om?" }, clipS: 10, sort: 100003 });
+  const qVote = await mk({ category: "music", type: "text", shared: { text: "sim: Hvem vinner OL?" }, answer: { vote: true }, sort: 100004 });
   const qChallenge = await mk({ category: "challenge", type: "challenge", shared: { text: "sim: Bygg et tårn" }, sort: 100001 });
 
   const code = (await M("POST", "/master/sessions")).data.code;
@@ -433,12 +434,36 @@ async function flow() {
   check("assign song + expected answer", set2.status === 200 && (await mv()).assignments.some((a) => a.questionId === qCat.id && a.answer === "Nordpolen / North Pole"));
   check("answer not visible to phones before reveal", !JSON.stringify((await me(answerer2)).data).includes("Nordpolen"));
   check("songtext: playing phone gets the audio", (await clipFor(player2)) === 200);
+  check("clip length from the question (10 s)", (await me(player2)).data.clip?.lengthS === 10);
+  await M("PUT", `/master/clips/${clip?.id}`, { startS: 5, playS: 20, answer: "Nordpolen" });
+  const pc = (await me(player2)).data.clip;
+  check("per-song start + length override", pc?.startS === 5 && pc?.lengthS === 20, JSON.stringify(pc));
+  await M("PUT", `/master/clips/${clip?.id}`, { startS: clip?.startS ?? "", playS: clip?.playS ?? "", answer: clip?.answer ?? "" }); // restore (may be a real song)
   await answer(answerer2, qCat.id, { text: "north pol" });
   await toPhase("reveal");
   check("songtext: typo-tolerant match on any alternative → points", (await mv()).answers.find((a) => a.groupNo === gA)?.points === 1);
   check("songtext: expected answer shown at reveal", (await me(answerer2)).data.song?.answer === "Nordpolen / North Pole");
   const scrCat = (await call("GET", `/s/${code}/screen`)).data;
   check("screen shows song + answer at reveal", scrCat.songs?.some((x) => x.answer === "Nordpolen / North Pole"));
+
+  section("Voting on answers (OL question)");
+  await openQuestion(qVote.id);
+  const vv = await Promise.all(P.map(me));
+  const oth = vv.find((v) => v.data.group && v.data.group.no !== gA && v.data.group.slot !== "C");
+  const pOther = P.find((p) => p.name === oth.data.me.name);
+  check("vote question flagged before reveal", (await me(pA)).data.question.vote === true);
+  await answer(pA, qVote.id, { text: "Curling-kongen" });
+  await answer(pOther, qVote.id, { text: "Sprint-helten" });
+  check("no voting before the reveal", (await call("PUT", `/s/${code}/vote`, { token: pA.token, body: { questionId: qVote.id, groupNo: oth.data.group.no } })).status === 409);
+  await toPhase("reveal");
+  const va = (await me(pA)).data.vote;
+  check("phone sees only the other groups' answers", va?.options.length >= 1 && va.options.every((o) => o.groupNo !== gA), JSON.stringify(va));
+  check("can't vote for own group", (await call("PUT", `/s/${code}/vote`, { token: pA.token, body: { questionId: qVote.id, groupNo: gA } })).status === 403);
+  check("vote for another group", (await call("PUT", `/s/${code}/vote`, { token: pA.token, body: { questionId: qVote.id, groupNo: oth.data.group.no } })).status === 200);
+  await call("PUT", `/s/${code}/vote`, { token: pB.token, body: { questionId: qVote.id, groupNo: oth.data.group.no } });
+  check("master sees the vote count", (await mv()).votes?.find((v) => v.groupNo === oth.data.group.no)?.votes === 2);
+  const scrV = (await call("GET", `/s/${code}/screen`)).data;
+  check("screen shows answers + votes, no names", scrV.votes?.some((v) => v.text === "Sprint-helten" && v.votes === 2) && !JSON.stringify(scrV.votes).includes(pA.name));
 
   section("Round 3 · challenge, timer, bonus, podium [Q-7, Q-8, SC-6, SC-7]");
   await toPhase("leaderboard");
@@ -461,6 +486,10 @@ async function flow() {
   const bonusTo = P[6];
   const before = (await mv()).leaderboard.find((b) => b.name === bonusTo.name).points;
   await M("POST", `/master/s/${code}/adjust`, { playerId: bonusTo.playerId, points: 3, note: "sim bonus" });
+  await M("POST", `/master/s/${code}/adjust`, { playerId: bonusTo.playerId, points: 20, note: "🍺 chug" });
+  check("chug counted for the master", (await mv()).chugs?.[bonusTo.playerId] === 1);
+  await M("POST", `/master/s/${code}/adjust`, { playerId: bonusTo.playerId, points: -20, note: "🍺 chug" });
+  check("chug undo", ((await mv()).chugs?.[bonusTo.playerId] ?? 0) === 0);
   const after = (await mv()).leaderboard.find((b) => b.name === bonusTo.name).points;
   check("bonus points to a player", after === before + 3, `${before} → ${after}`);
   await toPhase("leaderboard");

@@ -30,6 +30,7 @@ export type Answer = {
   correct?: number | string; // choice: option index · number: value · text: model answer
   aliases?: string[];
   note?: string; // judging note for text/challenges
+  vote?: boolean; // text: at the reveal, everyone votes on the other groups' answers
 };
 
 export type Question = {
@@ -46,6 +47,8 @@ export type Question = {
   answer: Answer | null;
   points: number;
   timeLimitS: number | null;
+  /** Songs: seconds of the clip to play (null = the whole 30 s preview). */
+  clipS?: number | null;
   /** Set only inside a running round for "pass" questions: which phone plays the song. */
   plays?: "A" | "B";
 };

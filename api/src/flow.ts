@@ -138,6 +138,7 @@ export function publicQuestionView(q: Question, slot: ViewSlot | null, phase: Ph
     canAnswer: answers && slot !== "C" && slot !== "screen",
     answerSlot: q.answerSlot,
     plays: q.plays ?? null,
+    vote: !!q.answer?.vote,
     points: q.points,
     timeLimitS: q.timeLimitS,
   };
@@ -197,15 +198,29 @@ export async function playerView(env: Env, code: string, player: PlayerRow) {
           // the clip is fetched separately (GET /s/:code/clip); here only whether this phone plays one
           const mySlot = clipSlotFor(q, me.slot);
           const a = await env.DB.prepare(
-            "SELECT clip_id, answer FROM clip_assignments WHERE session = ? AND question_id = ? AND group_no = ? AND slot = ?",
+            `SELECT a.clip_id, COALESCE(a.answer, c.answer) AS answer, c.start_s, c.play_s FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
+              WHERE a.session = ? AND a.question_id = ? AND a.group_no = ? AND a.slot = ?`,
           )
             .bind(s.code, q.id, me.group_no, mySlot ?? revealSlot(q, me.slot))
-            .first<{ clip_id: string; answer: string | null }>();
-          out.clip = { plays: !!mySlot, available: !!a && !!mySlot, key: a && mySlot ? a.clip_id : null };
+            .first<{ clip_id: string; answer: string | null; start_s: number | null; play_s: number | null }>();
+          out.clip = {
+            plays: !!mySlot,
+            available: !!a && !!mySlot,
+            key: a && mySlot ? `${a.clip_id}:${a.start_s ?? 0}:${a.play_s ?? q.clipS ?? 0}` : null,
+            startS: a?.start_s ?? 0,
+            lengthS: a?.play_s ?? q.clipS ?? null,
+          };
           if (phase === "reveal" && a) out.song = { ...(await songInfo(env, a.clip_id)), answer: a.answer };
         }
         if (phase === "reveal") {
           out.groupPoints = rows.reduce((sum, r) => sum + (r.points ?? 0), 0);
+          if (q.answer?.vote) {
+            const all = await voteBoard(env, s.code, q.id);
+            const mine = await env.DB.prepare("SELECT group_no FROM votes WHERE session = ? AND question_id = ? AND player_id = ?")
+              .bind(s.code, q.id, player.id)
+              .first<{ group_no: number }>();
+            out.vote = { options: all.filter((o) => o.groupNo !== me.group_no).map(({ groupNo, text }) => ({ groupNo, text })), mine: mine?.group_no ?? null };
+          }
         }
       }
     }
@@ -331,7 +346,7 @@ export async function autoScore(env: Env, code: string, q: Question) {
     for (const { r, d } of diffs) stmts.push(set(r, d === best ? q.points : 0));
   } else if (isSongType(q.type)) {
     const { results: assigned } = await env.DB.prepare(
-      `SELECT a.group_no, a.slot, a.answer, c.title, c.artist FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
+      `SELECT a.group_no, a.slot, COALESCE(a.answer, c.answer) AS answer, c.title, c.artist FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
         WHERE a.session = ? AND a.question_id = ?`,
     )
       .bind(code, q.id)
@@ -523,7 +538,57 @@ export async function masterView(env: Env, code: string) {
       updatedAt: a.updated_at,
     })),
     leaderboard: board,
+    votes: q?.answer?.vote ? await voteBoard(env, s.code, q.id) : null,
+    chugs: Object.fromEntries(
+      (
+        await env.DB.prepare("SELECT player_id, CAST(ROUND(SUM(points) / 20) AS INTEGER) AS n FROM adjustments WHERE session = ? AND note = '🍺 chug' AND player_id IS NOT NULL GROUP BY player_id")
+          .bind(s.code)
+          .all<{ player_id: string; n: number }>()
+      ).results.map((r) => [r.player_id, r.n]),
+    ),
   };
+}
+
+// ---------------------------------------------------------------- voting on answers (text questions with answer.vote)
+
+/** Every group's answer + its votes; anonymous (no names) so it can go on the big screen. */
+async function voteBoard(env: Env, code: string, qid: string) {
+  const [ans, votes] = await Promise.all([
+    env.DB.prepare("SELECT group_no, value_json FROM answers WHERE session = ? AND question_id = ? AND value_json IS NOT NULL ORDER BY group_no")
+      .bind(code, qid)
+      .all<{ group_no: number; value_json: string }>(),
+    env.DB.prepare("SELECT group_no, COUNT(*) AS n FROM votes WHERE session = ? AND question_id = ? GROUP BY group_no")
+      .bind(code, qid)
+      .all<{ group_no: number; n: number }>(),
+  ]);
+  return ans.results.map((a) => ({
+    groupNo: a.group_no,
+    text: String(JSON.parse(a.value_json).text ?? ""),
+    votes: votes.results.find((v) => v.group_no === a.group_no)?.n ?? 0,
+  }));
+}
+
+/** PUT /s/:code/vote {questionId, groupNo}: during the reveal, for another group's answer. */
+export async function castVote(env: Env, code: string, player: PlayerRow, body: Record<string, unknown>) {
+  const s = (await mustSession(env, code)) as Session;
+  if (effectivePhase(s) !== "reveal") throw new HttpError(409, "not_voting_now");
+  const q = (await roundQuestions(env, s.code, s.round))[s.q_index];
+  if (!q || q.id !== body.questionId || !q.answer?.vote) throw new HttpError(409, "not_voting_now");
+  const g = await env.DB.prepare("SELECT group_no FROM groups WHERE session = ? AND round = ? AND player_id = ?")
+    .bind(s.code, s.round, player.id)
+    .first<{ group_no: number }>();
+  const target = Number(body.groupNo);
+  if (g && g.group_no === target) throw new HttpError(403, "not_your_own");
+  const exists = (await voteBoard(env, s.code, q.id)).some((o) => o.groupNo === target);
+  if (!exists) throw new HttpError(400, "bad_vote");
+  await env.DB.prepare(
+    `INSERT INTO votes (session, question_id, player_id, group_no, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(session, question_id, player_id) DO UPDATE SET group_no = excluded.group_no, created_at = excluded.created_at`,
+  )
+    .bind(s.code, q.id, player.id, target, nowIso())
+    .run();
+  await bumpVersion(env, s.code);
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------- presenter: GET /s/:code/screen [D-6, D-7]
@@ -556,13 +621,14 @@ export async function screenView(env: Env, code: string) {
       out.answered = { groups: results.length, of: new Set(groups.map((g) => g.group_no)).size };
       if (phase === "reveal" && isSongType(q.type)) {
         const { results: songs } = await env.DB.prepare(
-          `SELECT DISTINCT c.title, c.artist, c.cover_url AS coverUrl, a.answer FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
+          `SELECT DISTINCT c.title, c.artist, c.cover_url AS coverUrl, COALESCE(a.answer, c.answer) AS answer FROM clip_assignments a JOIN clips c ON c.id = a.clip_id
             WHERE a.session = ? AND a.question_id = ?`,
         )
           .bind(s.code, q.id)
           .all();
         out.songs = songs;
       }
+      if (phase === "reveal" && q.answer?.vote) out.votes = await voteBoard(env, s.code, q.id);
     }
   }
   return out;

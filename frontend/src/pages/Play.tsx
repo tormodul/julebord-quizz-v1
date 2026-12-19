@@ -46,7 +46,7 @@ function PlayInner({ id }: { id: Identity }) {
         {(s.phase === "open" || s.phase === "locked") && data.question && (
           <Question key={data.question.id} data={data} id={id} serverNow={serverNow} onSaved={refresh} />
         )}
-        {s.phase === "reveal" && data.question && <Reveal key={data.question.id} data={data} />}
+        {s.phase === "reveal" && data.question && <Reveal key={data.question.id} data={data} id={id} onVoted={refresh} />}
         {showBoard && data.leaderboard && <Board list={data.leaderboard} podium={s.phase === "podium"} />}
         {s.phase === "podium" && <p className="mt-6 text-center font-display text-2xl font-bold">{t.thanks}</p>}
       </main>
@@ -329,13 +329,50 @@ function AnswerInput({ q, data, id, open, onSaved }: { q: QuestionView; data: Pl
   );
 }
 
+// ---------------------------------------------------------------- voting on the other groups' answers
+function Vote({ data, id, onVoted }: { data: PlayerView; id: Identity; onVoted: () => void }) {
+  const v = data.vote!;
+  const [mine, setMine] = useState<number | null>(v.mine);
+  const cast = async (groupNo: number) => {
+    setMine(groupNo);
+    try {
+      await api("PUT", `/s/${id.code}/vote`, { token: id.token, body: { questionId: data.question!.id, groupNo } });
+      onVoted();
+    } catch {
+      setMine(v.mine);
+    }
+  };
+  return (
+    <section className="rise space-y-4">
+      <div className="card p-5">
+        <p className="font-display text-xl font-bold">{data.question!.shared.text}</p>
+        <p className="mt-2 text-lg text-gold">🗳️ Stem på det beste svaret (ikke ditt eget)!</p>
+      </div>
+      {v.options.length === 0 && <p className="text-center text-fur">Ingen andre svar å stemme på…</p>}
+      <div className="grid gap-2">
+        {v.options.map((o) => (
+          <button
+            key={o.groupNo}
+            onClick={() => cast(o.groupNo)}
+            className={`rounded-xl px-4 py-3 text-left text-lg font-semibold transition ${mine === o.groupNo ? "bg-gold text-night" : "bg-white/5"}`}
+          >
+            {mine === o.groupNo ? "✓ " : ""}
+            {o.text}
+          </button>
+        ))}
+      </div>
+      {mine !== null && <p className="text-center font-bold text-ok">Stemme registrert! Du kan bytte til avstemningen stenges.</p>}
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- song questions [Q-4]
 /** The player (with the hidden clip), or a note saying who plays it. */
 function SongBox({ q, data, id, slot }: { q: QuestionView; data: PlayerView; id: Identity; slot: string }) {
   if (data.clip?.available && data.clip.key) {
     return (
       <>
-        <ClipPlayer code={id.code} token={id.token} clipKey={data.clip.key} />
+        <ClipPlayer code={id.code} token={id.token} clipKey={data.clip.key} startS={data.clip.startS} lengthS={data.clip.lengthS} />
         {q.plays && slot !== "AB" && <p className="text-center text-lg text-fur">🎧 Spill låta for makkeren din. {q.plays === "A" ? "B" : "A"} svarer!</p>}
       </>
     );
@@ -365,7 +402,7 @@ function SlotCSong() {
 }
 
 // ---------------------------------------------------------------- reveal [F-6]
-function Reveal({ data }: { data: PlayerView }) {
+function Reveal({ data, id, onVoted }: { data: PlayerView; id: Identity; onVoted: () => void }) {
   const q = data.question!;
   const pts = data.groupPoints ?? 0;
   const answered = !!data.answer?.value;
@@ -380,6 +417,8 @@ function Reveal({ data }: { data: PlayerView }) {
   else if (!scored && !pts) verdict = <span className="text-fur">{t.notScored}</span>;
   else if (pts > 0) verdict = <b className="text-ok">{full ? cheer : t.partial} {t.youGot(pts)}</b>;
   else verdict = <b className="text-tartan">{roast}</b>;
+
+  if (data.vote) return <Vote data={data} id={id} onVoted={onVoted} />;
 
   return (
     <section className="rise space-y-4">
