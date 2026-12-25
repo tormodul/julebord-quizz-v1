@@ -66,6 +66,26 @@ async function roundGroups(env: Env, code: string, round: number): Promise<Group
 export type BoardRow = { id: string; name: string; isBot: boolean; points: number; rank: number };
 
 /** Individual totals: each scored group answer is credited to every member of that group in that round [GR-6, SC-4]. */
+/** The leaderboard, computed once per session version and cached on the session row (every score change bumps the version). */
+export async function cachedBoard(env: Env, s: SessionRow): Promise<BoardRow[]> {
+  if (s.board_json && s.board_version === s.version) return JSON.parse(s.board_json) as BoardRow[];
+  const board = await leaderboard(env, s.code);
+  // no version bump; "AND version = ?" so a concurrent change is never cached under a newer version
+  await env.DB.prepare("UPDATE sessions SET board_json = ?, board_version = ? WHERE code = ? AND version = ?")
+    .bind(JSON.stringify(board), s.version, s.code, s.version)
+    .run();
+  return board;
+}
+
+/** Polling shortcut: the client sends the version + phase it has (?v=&ph=); if nothing changed, a tiny reply (1 row read). */
+export function unchangedReply(s: SessionRow, req: Request) {
+  const u = new URL(req.url);
+  const v = u.searchParams.get("v");
+  const phase = effectivePhase(s as Session);
+  if (v === null || v !== String(s.version) || u.searchParams.get("ph") !== phase) return null;
+  return { unchanged: true, session: { version: s.version, phase, pollMs: s.poll_ms, serverNow: nowIso() } };
+}
+
 export async function leaderboard(env: Env, code: string): Promise<BoardRow[]> {
   const { results } = await env.DB.prepare(
     `WITH credits AS (
@@ -167,7 +187,7 @@ export async function playerView(env: Env, code: string, player: PlayerRow) {
   const phase = effectivePhase(s);
   const [groups, board] = await Promise.all([
     s.status === "lobby" ? Promise.resolve([] as GroupRow[]) : roundGroups(env, s.code, s.round),
-    leaderboard(env, s.code),
+    cachedBoard(env, s),
   ]);
   const me = groups.find((g) => g.player_id === player.id) ?? null;
   const mine = board.find((b) => b.id === player.id);
@@ -534,7 +554,7 @@ export async function masterView(env: Env, code: string) {
   const [qs, groups, board, players] = await Promise.all([
     roundQuestions(env, s.code, s.round),
     s.status === "lobby" ? Promise.resolve([] as GroupRow[]) : roundGroups(env, s.code, s.round),
-    leaderboard(env, s.code),
+    cachedBoard(env, s),
     env.DB.prepare("SELECT id, name, is_bot, last_seen FROM players WHERE session = ? ORDER BY created_at")
       .bind(s.code)
       .all<{ id: string; name: string; is_bot: number; last_seen: string | null }>(),
@@ -634,7 +654,7 @@ export async function screenView(env: Env, code: string) {
   const phase = effectivePhase(s);
   const [groups, board] = await Promise.all([
     s.status === "lobby" ? Promise.resolve([] as GroupRow[]) : roundGroups(env, s.code, s.round),
-    leaderboard(env, s.code),
+    cachedBoard(env, s),
   ]);
   const out: Record<string, unknown> = { session: sessionSummary(s, phase, await playableRounds(env, s.code)) };
   if (phase === "lobby") out.players = board.map((b) => b.name);

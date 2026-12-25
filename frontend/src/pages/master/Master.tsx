@@ -154,9 +154,22 @@ function SessionConsole({
   call: MasterCtx["call"];
   leave: () => void;
 }) {
-  const fetcher = useCallback((signal: AbortSignal) => api<MasterView>("GET", `/master/s/${code}`, { token: pin, signal }), [code, pin]);
+  const fetcher = useCallback(
+    // the master sees players' online dots (lastSeen), which don't bump the version → the 30 s full view refreshes them
+    (signal: AbortSignal, since: string) => api<MasterView>("GET", `/master/s/${code}` + (since ? `?${since}` : ""), { token: pin, signal }),
+    [code, pin],
+  );
   const { data, offline, refresh } = usePoll(fetcher);
   const [showQr, setShowQr] = useState(false);
+  // stable across polls: a new function per render made the Spørsmål tab reload → refresh → reload … (~1 req/s, 25 Dec)
+  const callAndRefresh = useCallback<MasterCtx["call"]>(
+    async (m, p, b) => {
+      const r = await call(m, p, b);
+      refresh();
+      return r as never;
+    },
+    [call, refresh],
+  );
   if (!data) return <p className="p-10 text-center text-xl">Laster {code}…</p>;
 
   const ctx: MasterCtx = {
@@ -164,11 +177,7 @@ function SessionConsole({
     code,
     data,
     refresh,
-    call: async (m, p, b) => {
-      const r = await call(m, p, b);
-      refresh();
-      return r as never;
-    },
+    call: callAndRefresh,
   };
   const tabs: [Tab, string][] = [
     ["live", "🎬 Live"],

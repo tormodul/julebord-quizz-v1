@@ -23,6 +23,8 @@ export type SessionRow = {
   poll_ms: number;
   version: number;
   created_at: string;
+  board_json?: string | null; // leaderboard cache for board_version (0007)
+  board_version?: number | null;
 };
 
 export const MAX_NAME = 24;

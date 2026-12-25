@@ -47,7 +47,7 @@ function AskCode({ onCode }: { onCode: (c: string) => void }) {
 const fs = (px: number) => `clamp(${px * 0.45}px, ${(px / 1920) * 100}vw, ${px * 1.4}px)`; // scale with the screen
 
 function ScreenInner({ code }: { code: string }) {
-  const fetcher = useCallback((signal: AbortSignal) => api<ScreenData>("GET", `/s/${code}/screen`, { signal }), [code]);
+  const fetcher = useCallback((signal: AbortSignal, since: string) => api<ScreenData>("GET", `/s/${code}/screen` + (since ? `?${since}` : ""), { signal }), [code]);
   const { data, serverNow, error } = usePoll(fetcher);
   useTicker(500);
   if (error?.code === "unknown_code") return <p className="p-20 text-center text-4xl">Fant ikke quiz {code} 🤔</p>;

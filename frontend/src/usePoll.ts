@@ -2,8 +2,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "./api";
 
-export function usePoll<T extends { session?: { pollMs?: number; serverNow?: string } }>(
-  fetcher: (signal: AbortSignal) => Promise<T>,
+type PollSession = { pollMs?: number; serverNow?: string; version?: number; phase?: string; status?: string };
+
+const FULL_EVERY_MS = 30_000; // a full view at least this often, even if "unchanged" (safety net)
+const IDLE_AFTER_MS = 10 * 60_000; // nothing changed for 10 min → slow polling
+const IDLE_POLL_MS = 15_000;
+const IDLE_FULL_EVERY_MS = 5 * 60_000; // a forgotten tab: a full view only every 5 min (≈ 300 small polls/hour)
+const FINISHED_POLL_MS = 30_000;
+
+/** `since` is "" (full view) or "v=<version>&ph=<phase>": the server then replies {unchanged: true} if nothing changed. */
+export function usePoll<T extends { session?: PollSession }>(
+  fetcher: (signal: AbortSignal, since: string) => Promise<T>,
   opts: { onAuthError?: () => void; enabled?: boolean } = {},
 ) {
   const [data, setData] = useState<T | null>(null);
@@ -16,6 +25,9 @@ export function usePoll<T extends { session?: { pollMs?: number; serverNow?: str
   const authRef = useRef(opts.onAuthError);
   authRef.current = opts.onAuthError;
   const enabled = opts.enabled ?? true;
+  const have = useRef<{ version: number; phase: string; status?: string } | null>(null);
+  const lastFull = useRef(0);
+  const lastChange = useRef(Date.now());
 
   const tick = useCallback(async () => {
     clearTimeout(timer.current);
@@ -23,10 +35,22 @@ export function usePoll<T extends { session?: { pollMs?: number; serverNow?: str
     const kill = setTimeout(() => ctrl.abort(), 8000);
     let next = 2000;
     try {
-      const d = await fetchRef.current(ctrl.signal);
+      const idle = Date.now() - lastChange.current > IDLE_AFTER_MS || have.current?.status === "finished";
+      const full = !have.current || Date.now() - lastFull.current > (idle ? IDLE_FULL_EVERY_MS : FULL_EVERY_MS);
+      const since = full ? "" : `v=${have.current!.version}&ph=${encodeURIComponent(have.current!.phase)}`;
+      const d = await fetchRef.current(ctrl.signal, since);
       if (d.session?.serverNow) skew.current = Date.parse(d.session.serverNow) - Date.now();
       next = d.session?.pollMs ?? 2000;
-      setData(d);
+      if (!(d as { unchanged?: boolean }).unchanged) {
+        lastFull.current = Date.now();
+        const s = d.session;
+        if (!have.current || s?.version !== have.current.version || s?.phase !== have.current.phase) lastChange.current = Date.now();
+        have.current = s?.version !== undefined && s.phase ? { version: s.version, phase: s.phase, status: s.status } : null;
+        setData(d);
+      }
+      // forgotten tabs: slow down when nothing happens, and once the quiz is over
+      if (Date.now() - lastChange.current > IDLE_AFTER_MS) next = Math.max(next, IDLE_POLL_MS);
+      if (have.current?.status === "finished") next = Math.max(next, FINISHED_POLL_MS);
       setError(null);
       setOffline(false);
     } catch (e) {

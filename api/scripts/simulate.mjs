@@ -447,6 +447,24 @@ async function flow() {
   const scrCat = (await call("GET", `/s/${code}/screen`)).data;
   check("screen does NOT list the songs at reveal", !scrCat.songs && !JSON.stringify(scrCat).includes("Nordpolen"));
 
+  section("Polling shortcut: unchanged → tiny reply (read savings, 25 Dec)");
+  {
+    const cur = (await me(pA)).data.session;
+    const q = `v=${cur.version}&ph=${cur.phase}`;
+    const u1 = await call("GET", `/s/${code}/me?${q}`, { token: pA.token });
+    check("phone: same version → {unchanged}", u1.data?.unchanged === true && !u1.data.question, JSON.stringify(u1.data).slice(0, 120));
+    check("screen: same version → {unchanged}", (await call("GET", `/s/${code}/screen?${q}`)).data?.unchanged === true);
+    check("master: same version → {unchanged}", (await M("GET", `/master/s/${code}?${q}`)).data?.unchanged === true);
+    check("wrong phase → full view", !(await call("GET", `/s/${code}/me?v=${cur.version}&ph=lobby`, { token: pA.token })).data?.unchanged);
+    await M("POST", `/master/s/${code}/adjust`, { playerId: pA.playerId, points: 1, note: "sim shortcut" });
+    const after = await call("GET", `/s/${code}/me?${q}`, { token: pA.token });
+    check("after a change → full view with new points", !after.data?.unchanged && after.data?.session.version > cur.version);
+    const b1 = (await mv()).leaderboard.find((b) => b.name === pA.name).points;
+    await M("POST", `/master/s/${code}/adjust`, { playerId: pA.playerId, points: -1, note: "sim shortcut" });
+    check("cached leaderboard follows every change", (await mv()).leaderboard.find((b) => b.name === pA.name).points === b1 - 1);
+    check("unknown token still 401 with ?v", (await call("GET", `/s/${code}/me?${q}`, { token: "x".repeat(40) })).status === 401);
+  }
+
   section("Voting on answers (OL question)");
   await openQuestion(qVote.id);
   const vv = await Promise.all(P.map(me));

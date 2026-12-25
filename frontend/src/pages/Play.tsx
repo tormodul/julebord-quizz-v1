@@ -20,7 +20,7 @@ export default function Play() {
 
 function PlayInner({ id }: { id: Identity }) {
   const fetcher = useCallback(
-    (signal: AbortSignal) => api<PlayerView>("GET", `/s/${id.code}/me`, { token: id.token, signal }),
+    (signal: AbortSignal, since: string) => api<PlayerView>("GET", `/s/${id.code}/me` + (since ? `?${since}` : ""), { token: id.token, signal }),
     [id],
   );
   const logout = useCallback(() => {
