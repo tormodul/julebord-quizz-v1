@@ -66,7 +66,7 @@ export async function listSessions(env: Env) {
 /** DELETE /master/sessions/:code: removes the session and everything in it [NF-8]. */
 export async function deleteSession(env: Env, rawCode: string) {
   const s = await mustSession(env, rawCode);
-  const tables = ["answers", "clip_assignments", "groups", "session_skips", "adjustments", "players"];
+  const tables = ["votes", "answers", "clip_assignments", "groups", "session_skips", "adjustments", "players"];
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE session = ?`).bind(s.code)),
     env.DB.prepare("DELETE FROM sessions WHERE code = ?").bind(s.code),
