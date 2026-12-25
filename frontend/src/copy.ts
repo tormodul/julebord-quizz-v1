@@ -1,7 +1,16 @@
 // All Norwegian UI text in one place [D-5] + category look [D-3, Q-1]
 import type { Category } from "../../shared/types";
 
-export const EVENT_START_UTC = Date.UTC(2026, 11, 19, 17, 0, 0); // 19 Dec 2026 18:00 Oslo [L-2]
+// Which edition the site shows. "julebord" = the boys' party (19 Dec 2026); "familie" = family Christmas (25 Dec 2026).
+// The questions are switched separately: api/seed/familie-2026.mjs (active question set per environment).
+export const EDITION: "julebord" | "familie" = "familie";
+const FAMILY = EDITION === "familie";
+
+export const EVENT_START_UTC = FAMILY
+  ? Date.UTC(2026, 11, 25, 17, 0, 0) // 25 Dec 2026 18:00 Oslo
+  : Date.UTC(2026, 11, 19, 17, 0, 0); // 19 Dec 2026 18:00 Oslo [L-2]
+/** Front-page / lobby photo; the family edition has none (decorative emojis instead). */
+export const SHOW_HERO = !FAMILY;
 export const SLOT_C_TRACK = "2xApGjvGHM3xrawfnArFzD"; // the slot-C song [GR-8]
 
 export const CATEGORY: Record<Category, { name: string; emoji: string; color: string; rule: string }> = {
@@ -12,7 +21,7 @@ export const CATEGORY: Record<Category, { name: string; emoji: string; color: st
 
 export const ROASTS = [
   "Selv bamsen hadde klart den 🧸",
-  "Auda. Den svir mer enn akevitten 🥃",
+  FAMILY ? "Auda. Den var vanskeligere enn å pakke inn en sykkel 🎁" : "Auda. Den svir mer enn akevitten 🥃",
   "Pinlig! Men julepysjen sitter i hvert fall 🎄",
   "Nissen noterer dette på den slemme lista 📜",
   "Rudolf er skuffet, og nesen hans lyser ikke lenger 🦌",
@@ -23,10 +32,10 @@ export const CHEERS = ["Rått! 🔥", "Julegeni! 🎄", "Sånn skal det gjøres!
 export const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 
 export const t = {
-  title: "Julebordquiz 2026",
+  title: FAMILY ? "Familiequiz 2026" : "Julebordquiz 2026",
   heroAlt: "Gutta i julepysj med bamser",
   units: ["dager", "timer", "min", "sek"],
-  itsTime: "Det er julebord! 🎄",
+  itsTime: FAMILY ? "Det er quiztid! 🎄" : "Det er julebord! 🎄",
   code: "Kode",
   name: "Navn",
   join: "Bli med 🎅",
@@ -50,8 +59,8 @@ export const t = {
   saving: "Lagrer…",
   savedOffline: "Lagret på mobilen, sender når nettet er tilbake 📶",
   locked: "Svarene er låst 🔒",
-  paused: "🍺 Pause",
-  pausedSub: "Ta en slurk. Vi fortsetter straks.",
+  paused: FAMILY ? "☕ Pause" : "🍺 Pause",
+  pausedSub: FAMILY ? "Ta en pepperkake. Vi fortsetter straks." : "Ta en slurk. Vi fortsetter straks.",
   leaderboard: "Stillingen 🏆",
   podium: "Vinnerne 🏆",
   you: "deg",

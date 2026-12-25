@@ -173,7 +173,7 @@ export async function playerView(env: Env, code: string, player: PlayerRow) {
   const mine = board.find((b) => b.id === player.id);
 
   const out: Record<string, unknown> = {
-    session: sessionSummary(s, phase),
+    session: sessionSummary(s, phase, await playableRounds(env, s.code)),
     me: { id: player.id, name: player.name, points: mine?.points ?? 0, rank: mine?.rank ?? null, of: board.length },
     group: me
       ? {
@@ -261,14 +261,26 @@ async function songInfo(env: Env, clipId: string) {
     .first();
 }
 
-function sessionSummary(s: Session, phase: Phase) {
+/** Round numbers (category indexes) that have at least one active, not-skipped question; empty rounds are skipped. */
+async function playableRounds(env: Env, code: string): Promise<number[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT category FROM questions WHERE active = 1 AND id NOT IN (SELECT question_id FROM session_skips WHERE session = ?)`,
+  )
+    .bind(code)
+    .all<{ category: string }>();
+  const cats = new Set(results.map((r) => r.category));
+  const rounds = CATEGORIES.map((c, i) => (cats.has(c) ? i : -1)).filter((i) => i >= 0);
+  return rounds.length ? rounds : [0];
+}
+
+function sessionSummary(s: Session, phase: Phase, rounds: number[]) {
   return {
     code: s.code,
     status: s.status,
     phase,
     round: s.round,
     category: CATEGORIES[s.round] as Category,
-    rounds: CATEGORIES.length,
+    rounds: Math.max(rounds.length, rounds.indexOf(s.round) + 1), // shown as "Runde x av y"
     paused: !!s.paused,
     board: !!s.board,
     endsAt: s.ends_at,
@@ -432,10 +444,12 @@ export async function masterAction(env: Env, code: string, body: Record<string, 
       else if (phase === "locked") return masterAction(env, code, { action: "reveal" });
       else if (phase === "reveal") p = await openOrBoard(env, s, s.q_index + 1);
       else if (phase === "leaderboard") {
-        if (s.round >= LAST_ROUND) p = { phase: "podium", status: "finished" };
+        // the next round that has questions (an empty category, e.g. no challenges, is skipped)
+        const next = (await playableRounds(env, s.code)).find((r) => r > s.round);
+        if (next === undefined || s.round >= LAST_ROUND) p = { phase: "podium", status: "finished" };
         else {
-          await shuffleGroups(env, s.code, s.round + 1); // new groups every round [GR-3]
-          p = { phase: "groups", round: s.round + 1, q_index: 0 };
+          await shuffleGroups(env, s.code, next); // new groups every round [GR-3]
+          p = { phase: "groups", round: next, q_index: 0 };
         }
       } else throw new HttpError(409, "quiz_finished");
       break;
@@ -454,7 +468,7 @@ export async function masterAction(env: Env, code: string, body: Record<string, 
     }
 
     case "back":
-      if (phase === "groups") p = s.round === 0 ? { phase: "lobby", status: "lobby" } : { phase: "leaderboard", round: s.round - 1 };
+      if (phase === "groups") p = s.round === 0 ? { phase: "lobby", status: "lobby" } : { phase: "leaderboard", round: [...(await playableRounds(env, s.code))].reverse().find((r) => r < s.round) ?? s.round - 1 };
       else if (phase === "intro") p = { phase: "groups" };
       else if (phase === "open") p = s.q_index > 0 ? { phase: "reveal", q_index: s.q_index - 1, ends_at: null } : { phase: "intro", ends_at: null };
       else if (phase === "locked") p = { phase: "open", ends_at: null }; // reopened without a time limit
@@ -539,7 +553,7 @@ export async function masterView(env: Env, code: string) {
   const assignments = await sessionAssignments(env, s.code);
   return {
     assignments,
-    session: sessionSummary(s, phase),
+    session: sessionSummary(s, phase, await playableRounds(env, s.code)),
     qIndex: s.q_index,
     roundQuestions: qs, // full, with answers: master only
     question: q ?? null,
@@ -622,7 +636,7 @@ export async function screenView(env: Env, code: string) {
     s.status === "lobby" ? Promise.resolve([] as GroupRow[]) : roundGroups(env, s.code, s.round),
     leaderboard(env, s.code),
   ]);
-  const out: Record<string, unknown> = { session: sessionSummary(s, phase) };
+  const out: Record<string, unknown> = { session: sessionSummary(s, phase, await playableRounds(env, s.code)) };
   if (phase === "lobby") out.players = board.map((b) => b.name);
   if (phase === "groups") {
     const nos = [...new Set(groups.map((g) => g.group_no))];

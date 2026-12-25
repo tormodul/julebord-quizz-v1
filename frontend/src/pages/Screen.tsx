@@ -6,7 +6,7 @@ import { IS_LIVE, api, store } from "../api";
 import Confetti from "../components/Confetti";
 import QR, { joinLink } from "../components/QR";
 import Snow from "../components/Snow";
-import { CATEGORY, t } from "../copy";
+import { CATEGORY, SHOW_HERO, t } from "../copy";
 import { usePoll, useTicker } from "../usePoll";
 import type { BoardEntry, QuestionView, SessionSummary } from "../views";
 
@@ -125,7 +125,7 @@ function Lobby({ code, players }: { code: string; players: string[] }) {
   const short = joinLink(code).replace(/^https?:\/\//, "").replace(/\?.*$/, "");
   return (
     <div className="absolute inset-0">
-      <img src={hero} alt="" className="absolute inset-0 h-full w-full scale-105 object-cover object-[50%_30%] opacity-35 blur-sm" />
+      {SHOW_HERO && <img src={hero} alt="" className="absolute inset-0 h-full w-full scale-105 object-cover object-[50%_30%] opacity-35 blur-sm" />}
       <div className="absolute inset-0 bg-gradient-to-t from-night via-night/60 to-night/30" />
       <Snow count={70} />
       <div className="relative flex h-full items-center justify-center gap-[5vw] px-[5vw]">

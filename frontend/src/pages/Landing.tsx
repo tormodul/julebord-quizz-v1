@@ -4,7 +4,7 @@ import hero from "../../../images/main-image.jpeg";
 import { ApiError, api } from "../api";
 import Countdown from "../components/Countdown";
 import Snow from "../components/Snow";
-import { CATEGORY, t } from "../copy";
+import { CATEGORY, SHOW_HERO, t } from "../copy";
 import { getIdentity, setIdentity, type Identity } from "../identity";
 import { CATEGORIES } from "../../../shared/types";
 
@@ -63,7 +63,13 @@ export default function Landing() {
           {t.title} <span className="inline-block">🎄</span>
         </h1>
         <div className="relative sm:absolute sm:inset-0">
-          <img src={hero} alt={t.heroAlt} className="block aspect-[1078/728] w-full object-cover sm:aspect-auto sm:h-full sm:object-[50%_30%]" />
+          {SHOW_HERO ? (
+            <img src={hero} alt={t.heroAlt} className="block aspect-[1078/728] w-full object-cover sm:aspect-auto sm:h-full sm:object-[50%_30%]" />
+          ) : (
+            <div aria-hidden className="flex aspect-[16/9] w-full items-center justify-center gap-4 bg-gradient-to-b from-navy to-night text-7xl sm:aspect-auto sm:h-full sm:text-9xl">
+              <span>🎄</span><span>🎁</span><span>⛄</span><span>🎅</span>
+            </div>
+          )}
           <div className="absolute inset-0 bg-gradient-to-b from-night/60 via-transparent to-night sm:from-night/40" />
         </div>
         <div className="relative z-10 pb-6 pt-2 sm:absolute sm:inset-x-0 sm:bottom-0">
