@@ -1,13 +1,13 @@
 // All Norwegian UI text in one place [D-5] + category look [D-3, Q-1]
 import type { Category } from "../../shared/types";
 
-// Which edition the site shows. "julebord" = the boys' party (19 Dec 2026); "familie" = family Christmas (25 Dec 2026).
+// Which edition the site shows. "julebord" = the boys' party (19 Dec 2026); "familie" = family Christmas (25 + 26 Dec 2026).
 // The questions are switched separately: api/seed/familie-2026.mjs (active question set per environment).
 export const EDITION: "julebord" | "familie" = "familie";
 const FAMILY = EDITION === "familie";
 
 export const EVENT_START_UTC = FAMILY
-  ? Date.UTC(2026, 11, 25, 17, 0, 0) // 25 Dec 2026 18:00 Oslo
+  ? Date.UTC(2026, 11, 26, 17, 0, 0) // 26 Dec 2026 18:00 Oslo (family v3)
   : Date.UTC(2026, 11, 19, 17, 0, 0); // 19 Dec 2026 18:00 Oslo [L-2]
 /** Front-page / lobby photo; the family edition has none (decorative emojis instead). */
 export const SHOW_HERO = !FAMILY;
